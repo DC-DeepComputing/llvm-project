@@ -1,4 +1,4 @@
-// RUN: %clang_cc1 -triple dxil-pc-shadermodel6.0-compute -x hlsl -ast-dump -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple dxil-pc-shadermodel6.0-compute -x hlsl -hlsl-entry entry -ast-dump -o - %s | FileCheck %s
 // CHECK: NamespaceDecl {{.*}} implicit referenced hlsl
 // CHECK: TypeAliasTemplateDecl {{.*}} implicit referenced vector
 // CHECK-NEXT: TemplateTypeParmDecl {{.*}} class depth 0 index 0 element
@@ -17,6 +17,7 @@
 // Make sure we got a using directive at the end.
 // CHECK: UsingDirectiveDecl {{.*}} Namespace {{.*}} 'hlsl'
 
+[shader("compute")]
 [numthreads(1,1,1)]
 int entry() {
   // Verify that the alias is generated inside the hlsl namespace.
