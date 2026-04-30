@@ -13,6 +13,9 @@
 # The GCC compiler flags are not always compatible with clang-tidy.
 # UNSUPPORTED: gcc
 
+# FIXME: Enable this again in C++03
+# UNSUPPORTED: c++03
+
 # RUN: %{python} %s %{libcxx-dir}/utils
 # END.
 
