@@ -625,6 +625,11 @@ Improvements to Clang's diagnostics
 - Diagnostics for the C++11 range-based for statement now report the correct
   iterator type in notes for invalid iterator types.
 
+- ``-Wfortify-source`` now warns when the constant-evaluated argument to
+  ``umask`` has bits set outside ``0777``. Those bits are silently discarded
+  by the kernel, so setting them is almost always a typo (matching the
+  bionic libc ``diagnose_if`` check).
+
 Improvements to Clang's time-trace
 ----------------------------------
 
