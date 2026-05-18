@@ -242,8 +242,15 @@ GDBRemoteCommunication::WaitForPacketNoLock(StringExtractorGDBRemote &packet,
   Log *log = GetLog(GDBRLog::Packets);
 
   // Check for a packet from our cache first without trying any reading...
-  if (CheckForPacket(nullptr, 0, packet) != PacketType::Invalid)
-    return PacketResult::Success;
+  switch (CheckForPacket(nullptr, 0, packet)) {
+    case PacketType::Standard:
+      return PacketResult::Success;
+    case PacketType::Invalid:
+      break;
+    case PacketType::Notify:
+      // No notifications are currently supported so they should be ignored.
+      break;
+  }
 
   bool timed_out = false;
   bool disconnected = false;
@@ -258,8 +265,15 @@ GDBRemoteCommunication::WaitForPacketNoLock(StringExtractorGDBRemote &packet,
                      error, bytes_read);
 
     if (bytes_read > 0) {
-      if (CheckForPacket(buffer, bytes_read, packet) != PacketType::Invalid)
-        return PacketResult::Success;
+      switch (CheckForPacket(buffer, bytes_read, packet)) {
+        case PacketType::Standard:
+          return PacketResult::Success;
+        case PacketType::Invalid:
+          break;
+        case PacketType::Notify:
+          // No notifications are currently supported so they should be ignored.
+          break;
+      }
     } else {
       switch (status) {
       case eConnectionStatusTimedOut:
