@@ -191,6 +191,12 @@ TEST(Unicode, nameToCodepointStrict) {
   EXPECT_EQ(0x2118u, map("SCRIPT CAPITAL P"));          // correction
   EXPECT_EQ(0xFEFFu, map("BYTE ORDER MARK"));           // alternate
   EXPECT_EQ(0xFEFFu, map("ZERO WIDTH NO-BREAK SPACE")); // alternate
+  EXPECT_EQ(0x0080u, map("PADDING CHARACTER"));         // figment
+  EXPECT_EQ(0x0081u, map("HIGH OCTET PRESET"));         // figment
+  EXPECT_EQ(0x0007u, map("BEL"));                       // abbreviation
+  EXPECT_EQ(0x180Bu, map("FVS1"));                      // abbreviation
+  EXPECT_EQ(0x200Du, map("ZWJ"));                       // abbreviation
+  EXPECT_EQ(0xE01EFu, map("VS256"));                    // abbreviation
 
   // Should perform exact case match
   EXPECT_EQ(0xFFFFFFFFu, map(""));
@@ -209,11 +215,6 @@ TEST(Unicode, nameToCodepointStrict) {
   EXPECT_EQ(0xFFFFFFFF, map("CJK COMPATIBILITY IDEOGRAPH-NOTANUMBER"));
   EXPECT_EQ(0xFFFFFFFFu, map("CJK COMPATIBILITY IDEOGRAPH-1"));
   EXPECT_EQ(0xFFFFFFFFu, map("ZERO WIDTH NO BREAK SPACE"));
-
-  // Should not support abbreviations or figments
-  EXPECT_EQ(0xFFFFFFFFu, map("FVS1"));
-  EXPECT_EQ(0xFFFFFFFFu, map("HIGH OCTET PRESET"));
-  EXPECT_EQ(0xFFFFFFFFu, map("BEL"));
 }
 
 TEST(Unicode, nameToCodepointLoose) {
