@@ -1299,12 +1299,10 @@ static bool upgradeIntrinsicDeclWithDefaultArgs(Function *F, Function *&NewFn) {
   if (F->arg_size() >= FullDecl->arg_size())
     return false;
 
-  // Every missing trailing arg must fall within the default range
-  // [FirstDefault, FirstDefault + Defaults.size()).
-  for (unsigned Idx = F->arg_size(); Idx < FullDecl->arg_size(); ++Idx) {
-    if (Idx < FirstDefault || Idx >= FirstDefault + Defaults.size())
-      return false;
-  }
+  // Defaults are a contiguous trailing block, so checking the first missing
+  // argument is enough.
+  if (F->arg_size() < FirstDefault)
+    return false;
 
   NewFn = FullDecl;
   return true;
@@ -5032,11 +5030,16 @@ static bool upgradeIntrinsicCallWithDefaultArgs(CallBase *CI, Function *NewFn,
   // Start with the existing arguments from the old call.
   SmallVector<Value *, 8> NewArgs(CI->args());
 
+  // Defaults are a contiguous trailing block, so checking the first missing
+  // argument is enough.
+  if (OldArgCount < FirstDefault)
+    return false;
+
   // Fill in each missing trailing argument from the table.
   FunctionType *NewFT = NewFn->getFunctionType();
   for (unsigned Idx = OldArgCount; Idx < NewArgCount; ++Idx) {
-    if (Idx < FirstDefault || Idx >= FirstDefault + Defaults.size())
-      return false;
+    assert(Idx >= FirstDefault && Idx - FirstDefault < Defaults.size() &&
+           "missing argument outside the default range");
     Type *ParamTy = NewFT->getParamType(Idx);
 
     // Only integer types are supported (i1, i8, i16, i32, i64).

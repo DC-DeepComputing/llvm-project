@@ -886,28 +886,25 @@ void IntrinsicEmitter::EmitDefaultArgValuesTable(
     const CodeGenIntrinsicTable &Ints, raw_ostream &OS) {
   // Build the per-intrinsic default-value sequences:
   //   [Header = (NumDefaults << 32) | FirstDefault, val0, val1, ...]
-  // Each value is the int64_t default for one parameter, stored as a
-  // uint64_t bit pattern (sign is preserved via reinterpret).
+  // Each value is the (non-negative) default for one parameter, stored as a
+  // signed int64_t.
   //
-  // Intrinsics with no defaults share a single sentinel sequence {0},
-  // which decodes to Header = 0 → NumDefaults = 0 → empty defaults.
-  // SequenceToOffsetTable deduplicates identical sequences.
+  // Offset 0 of the values table is reserved as the "no defaults" sentinel
+  // (a single 0 word, decoding to NumDefaults = 0). Intrinsics without
+  // defaults point to offset 0; real sequences are emitted after it.
+  // SequenceToOffsetTable deduplicates the real sequences.
 
-  using Sequence = std::vector<uint64_t>;
+  using Sequence = std::vector<int64_t>;
 
   SequenceToOffsetTable<Sequence> Table;
-  std::vector<Sequence> PerIntrinsic(Ints.size());
+  // For each intrinsic, std::nullopt means "no defaults" (will map to the
+  // reserved offset 0); otherwise it holds the intrinsic's value sequence.
+  std::vector<std::optional<Sequence>> PerIntrinsic;
+  PerIntrinsic.reserve(Ints.size());
 
-  // Sentinel "no defaults" sequence. Registered so every intrinsic without
-  // defaults has a valid offset to point at. The actual offset is whatever
-  // SequenceToOffsetTable assigns after suffix-dedup (not necessarily 0).
-  Sequence Sentinel = {0ULL};
-  Table.add(Sentinel);
-
-  for (size_t i = 0; i < Ints.size(); ++i) {
-    const CodeGenIntrinsic &Int = Ints[i];
+  for (const CodeGenIntrinsic &Int : Ints) {
     if (Int.ParamDefaultValues.empty()) {
-      PerIntrinsic[i] = Sentinel;
+      PerIntrinsic.push_back(std::nullopt);
       continue;
     }
 
@@ -924,35 +921,39 @@ void IntrinsicEmitter::EmitDefaultArgValuesTable(
 
     Sequence Seq;
     Seq.reserve(NumDefaults + 1);
-    uint64_t Header = (static_cast<uint64_t>(NumDefaults) << 32) | FirstDefault;
-    Seq.push_back(Header);
+    Seq.push_back((static_cast<int64_t>(NumDefaults) << 32) | FirstDefault);
     for (size_t j = FirstDefault; j < Int.ParamDefaultValues.size(); ++j) {
       assert(Int.ParamDefaultValues[j].has_value() &&
              "Default block must be contiguous");
-      Seq.push_back(static_cast<uint64_t>(*Int.ParamDefaultValues[j]));
+      Seq.push_back(*Int.ParamDefaultValues[j]);
     }
     Table.add(Seq);
-    PerIntrinsic[i] = std::move(Seq);
+    PerIntrinsic.push_back(std::move(Seq));
   }
 
   Table.layout();
 
-  OS << "#ifdef GET_INTRINSIC_DEFAULT_ARG_VALUES\n";
+  IfDefEmitter IfDef(OS, "GET_INTRINSIC_DEFAULT_ARG_VALUES");
 
-  // Emit the deduplicated flat values table.
-  OS << "static const uint64_t DefaultArgValuesTable[] = {\n";
-  Table.emit(OS, [](raw_ostream &OS, uint64_t Val) {
-    OS << "  0x" << Twine::utohexstr(Val) << "ULL";
-  });
+  // Emit the flat values table. Offset 0 is the reserved "no defaults"
+  // sentinel; the deduplicated real sequences follow it.
+  OS << "static constexpr int64_t DefaultArgValuesTable[] = {\n";
+  OS << "  0, // offset 0: sentinel for intrinsics without defaults\n";
+  Table.emit(OS, [](raw_ostream &OS, int64_t Val) { OS << "  " << Val; });
   OS << "};\n\n";
 
   // Emit the per-intrinsic offset table. Entry #0 is for the invalid
-  // Intrinsic::not_intrinsic (IID 0) and must point to the sentinel
-  // (which decodes to "no defaults"). Real intrinsics follow.
-  OS << "static const uint32_t DefaultArgValuesTableOffset[] = {\n";
-  OS << "  " << Table.get(Sentinel) << ", // not_intrinsic\n";
-  for (size_t i = 0; i < Ints.size(); ++i)
-    OS << "  " << Table.get(PerIntrinsic[i]) << ",\n";
+  // Intrinsic::not_intrinsic (IID 0); it and every intrinsic without defaults
+  // point to the reserved sentinel at offset 0. Real sequences are shifted by
+  // +1 to skip past the sentinel slot.
+  OS << "static constexpr uint32_t DefaultArgValuesTableOffset[] = {\n";
+  OS << "  0, // not_intrinsic\n";
+  for (const std::optional<Sequence> &Seq : PerIntrinsic) {
+    if (Seq)
+      OS << "  " << (Table.get(*Seq) + 1) << ",\n";
+    else
+      OS << "  0,\n";
+  }
   OS << "};\n\n";
 
   // Emit the lookup function body.
@@ -960,19 +961,15 @@ void IntrinsicEmitter::EmitDefaultArgValuesTable(
 std::pair<unsigned, ArrayRef<int64_t>>
 Intrinsic::getAllDefaultArgValues(ID IID) {
   uint32_t Offset = DefaultArgValuesTableOffset[IID];
-  uint64_t Header = DefaultArgValuesTable[Offset];
+  uint64_t Header = static_cast<uint64_t>(DefaultArgValuesTable[Offset]);
   uint32_t FirstDefault = Header & 0xFFFFFFFFu;
   uint32_t NumDefaults = (Header >> 32) & 0xFFFFFFFFu;
   if (NumDefaults == 0)
     return {0, {}};
   return {FirstDefault,
-          ArrayRef<int64_t>(reinterpret_cast<const int64_t *>(
-                                &DefaultArgValuesTable[Offset + 1]),
-                            NumDefaults)};
+          ArrayRef<int64_t>(&DefaultArgValuesTable[Offset + 1], NumDefaults)};
 }
 )";
-
-  OS << "#endif // GET_INTRINSIC_DEFAULT_ARG_VALUES\n";
 }
 
 void IntrinsicEmitter::EmitIntrinsicToBuiltinMap(

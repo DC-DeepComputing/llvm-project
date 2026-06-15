@@ -143,7 +143,7 @@ def NoDefault : DefaultValue<0> {
 }
 
 // ImmArg - The specified argument must be an immediate. The optional
-// second template parameter declares a default value for AutoUpgrade.
+// second template parameter specifies a default value for AutoUpgrade.
 class ImmArg<ArgIndex idx, DefaultValue val = NoDefault> : IntrinsicProperty {
   int ArgNo = idx.Value;
   DefaultValue Default = val;

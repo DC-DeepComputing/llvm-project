@@ -1342,4 +1342,3 @@ Intrinsic::ID Intrinsic::getDeinterleaveIntrinsicID(unsigned Factor) {
 // (Intrinsic::getAllDefaultArgValues).
 #define GET_INTRINSIC_DEFAULT_ARG_VALUES
 #include "llvm/IR/IntrinsicImpl.inc"
-#undef GET_INTRINSIC_DEFAULT_ARG_VALUES
