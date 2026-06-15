@@ -578,15 +578,24 @@ static void DiagnoseInvalidUnicodeCharacterName(
 
     std::string Str;
     llvm::UTF32 V = Match.Value;
-    bool Converted =
-        llvm::convertUTF32ToUTF8String(llvm::ArrayRef<llvm::UTF32>(&V, 1), Str);
-    (void)Converted;
-    assert(Converted && "Found a match wich is not a unicode character");
+    if (llvm::sys::unicode::isPrintable(V)) {
+      std::string CharUTF8;
+      bool Converted = llvm::convertUTF32ToUTF8String(
+          llvm::ArrayRef<llvm::UTF32>(&V, 1), CharUTF8);
+      (void)Converted;
+      assert(Converted && "Found a match which is not a unicode character");
+      Str = " ('" + CharUTF8 + "' U+" +
+            llvm::utohexstr(Match.Value, /*LowerCase=*/false, /*Width=*/4) +
+            ')';
+    } else {
+      Str = " (U+" +
+            llvm::utohexstr(Match.Value, /*LowerCase=*/false, /*Width=*/4) +
+            ')';
+    }
 
     Diag(Diags, Features, Loc, TokBegin, TokRangeBegin, TokRangeEnd,
          diag::note_invalid_ucn_name_candidate)
-        << Match.Name << llvm::utohexstr(Match.Value)
-        << Str // FIXME: Fix the rendering of non printable characters
+        << Match.Name << Str
         << FixItHint::CreateReplacement(
                MakeCharSourceRange(Features, Loc, TokBegin, TokRangeBegin,
                                    TokRangeEnd),

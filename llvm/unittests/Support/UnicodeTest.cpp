@@ -378,11 +378,11 @@ TEST(Unicode, nearestMatchesForCodepointName) {
   using ::testing::ElementsAre;
   using M = MatchForCodepointName;
 
-  ASSERT_THAT(L(""), ElementsAre(M{"OX", 2, 0x1F402}, M{"ANT", 3, 0x1F41C},
-                                 M{"ARC", 3, 0x2312}));
+  ASSERT_THAT(L(""), ElementsAre(M{"BS", 2, 0x0008}, M{"CR", 2, 0x000D},
+                                 M{"EM", 2, 0x0019}));
   // shortest name
   ASSERT_THAT(L("OX"), ElementsAre(M{"OX", 0, 0x1F402}, M{"AXE", 2, 0x1FA93},
-                                   M{"BOY", 2, 0x1F466}));
+                                   M{"BOM", 2, 0xFEFF}));
 
   // longest name
   ASSERT_THAT(L("ARABIC LIGATURE UIGHUR KIRGHIZ YEH WITH HAMZA ABOVE WITH ALEF "

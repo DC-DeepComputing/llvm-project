@@ -172,7 +172,7 @@ def err_invalid_ucn_name : Error<
 def note_invalid_ucn_name_loose_matching : Note<
   "characters names in Unicode escape sequences are sensitive to case and whitespaces">;
 def note_invalid_ucn_name_candidate : Note<
-  "did you mean %0 ('%2' U+%1)?">;
+  "did you mean %0%1?">;
 
 def warn_ucn_escape_no_digits : Warning<
   "\\%0 used with no following hex digits; "
