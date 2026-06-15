@@ -584,13 +584,11 @@ static void DiagnoseInvalidUnicodeCharacterName(
           llvm::ArrayRef<llvm::UTF32>(&V, 1), CharUTF8);
       (void)Converted;
       assert(Converted && "Found a match which is not a unicode character");
-      Str = " ('" + CharUTF8 + "' U+" +
-            llvm::utohexstr(Match.Value, /*LowerCase=*/false, /*Width=*/4) +
-            ')';
+      Str = '\'' + CharUTF8 + "' U+" +
+            llvm::utohexstr(Match.Value, /*LowerCase=*/false, /*Width=*/4);
     } else {
-      Str = " (U+" +
-            llvm::utohexstr(Match.Value, /*LowerCase=*/false, /*Width=*/4) +
-            ')';
+      Str =
+          "U+" + llvm::utohexstr(Match.Value, /*LowerCase=*/false, /*Width=*/4);
     }
 
     Diag(Diags, Features, Loc, TokBegin, TokRangeBegin, TokRangeEnd,
