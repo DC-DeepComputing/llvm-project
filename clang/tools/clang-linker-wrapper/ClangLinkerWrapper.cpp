@@ -766,7 +766,7 @@ wrapDeviceImagesVerbose(ArrayRef<std::unique_ptr<MemoryBuffer>> Buffers,
   if (!ObjectOrErr)
     return ObjectOrErr.takeError();
 
-  SmallVector<StringRef> ClangArgs = {
+  StringRef ClangArgs[] = {
       *ClangPath,
       "--no-default-config",
       Args.MakeArgString("--target=" + Triple.getTriple()),
@@ -1409,8 +1409,8 @@ getDeviceInput(const ArgList &Args) {
   }
 
   llvm::DenseSet<StringRef> ShouldExtract;
-  for (auto &Arg : Args.getAllArgValues(OPT_should_extract))
-    ShouldExtract.insert(Arg);
+  for (StringRef Arg : Args.getAllArgValues(OPT_should_extract))
+    ShouldExtract.insert(Saver.save(Arg));
 
   // We only extract archive members from the fat binary if we find a used or
   // requested target. Unlike normal static archive handling, we just extract
