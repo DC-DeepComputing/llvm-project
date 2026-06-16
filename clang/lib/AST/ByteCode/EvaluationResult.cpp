@@ -249,7 +249,7 @@ bool EvaluationResult::checkDynamicAllocations(InterpState &S,
 }
 
 static bool isGlobalLValue(const Pointer &Ptr) {
-  if (Ptr.isBlockPointer() && Ptr.block()->isDynamic())
+  if (Ptr.isDynamic())
     return true;
   if (Ptr.isTypeidPointer())
     return true;
@@ -292,8 +292,8 @@ static bool checkFunctionPtr(InterpState &S, const Pointer &Ptr,
   return true;
 }
 
-static bool lvalFields(InterpState &S, const ASTContext &Ctx,
-                       const Pointer &Ptr, QualType PtrType, SourceInfo Info,
+static bool lvalFields(InterpState &S, const ASTContext &Ctx, PtrView Ptr,
+                       QualType PtrType, SourceInfo Info,
                        ConstantExprKind ConstexprKind,
                        llvm::SmallPtrSet<const Block *, 4> &CheckedBlocks);
 static bool lval(InterpState &S, const ASTContext &Ctx, const Pointer &Ptr,
@@ -390,7 +390,7 @@ static bool lval(InterpState &S, const ASTContext &Ctx, const Pointer &Ptr,
           return false;
       }
     } else if (Ptr.getRecord()) {
-      return lvalFields(S, Ctx, Ptr, Ptr.getType(), Info,
+      return lvalFields(S, Ctx, Ptr.view(), Ptr.getType(), Info,
                         ConstantExprKind::Normal, CheckedBlocks);
     }
   }
@@ -398,52 +398,55 @@ static bool lval(InterpState &S, const ASTContext &Ctx, const Pointer &Ptr,
   return true;
 }
 
-static bool lvalFields(InterpState &S, const ASTContext &Ctx,
-                       const Pointer &Ptr, QualType PtrType, SourceInfo Info,
+static bool lvalFields(InterpState &S, const ASTContext &Ctx, PtrView Ptr,
+                       QualType PtrType, SourceInfo Info,
                        ConstantExprKind ConstexprKind,
                        llvm::SmallPtrSet<const Block *, 4> &CheckedBlocks) {
-  if (!Ptr.isBlockPointer())
-    return true;
-
   const Descriptor *FieldDesc = Ptr.getFieldDesc();
   if (const Record *R = Ptr.getRecord()) {
     if (!R->hasPtrField())
       return true;
+
+    for (const Record::Base &B : R->bases()) {
+      if (!B.R->hasPtrField())
+        continue;
+
+      PtrView BasePtr = Ptr.atField(B.Offset);
+      if (!lvalFields(S, Ctx, BasePtr, B.Desc->getType(), Info, ConstexprKind,
+                      CheckedBlocks))
+        return false;
+    }
+
     for (const Record::Field &F : R->fields()) {
+      PtrView FieldPtr = Ptr.atField(F.Offset);
+
       if (F.Desc->isPrimitive() && F.Desc->getPrimType() == PT_Ptr) {
-        QualType FieldType = F.Decl->getType();
-        if (!Ptr.atField(F.Offset).isLive())
+        if (!FieldPtr.isLive())
           return false;
 
-        Pointer Pointee = Ptr.atField(F.Offset).deref<Pointer>();
+        Pointer Pointee = FieldPtr.deref<Pointer>();
         if (CheckedBlocks.insert(Pointee.block()).second) {
+          QualType FieldType = F.Decl->getType();
           if (!lval(S, Ctx, Pointee, FieldType, Info, ConstexprKind,
                     CheckedBlocks))
             return false;
         }
       } else {
-        Pointer FieldPtr = Ptr.atField(F.Offset);
         if (!lvalFields(S, Ctx, FieldPtr, F.Decl->getType(), Info,
                         ConstexprKind, CheckedBlocks))
           return false;
       }
     }
 
-    for (const Record::Base &B : R->bases()) {
-      Pointer BasePtr = Ptr.atField(B.Offset);
-      if (!lvalFields(S, Ctx, BasePtr, B.Desc->getType(), Info, ConstexprKind,
-                      CheckedBlocks))
-        return false;
-    }
     for (const Record::Base &B : R->virtual_bases()) {
-      Pointer BasePtr = Ptr.atField(B.Offset);
+      PtrView BasePtr = Ptr.atField(B.Offset);
       if (!lvalFields(S, Ctx, BasePtr, B.Desc->getType(), Info, ConstexprKind,
                       CheckedBlocks))
         return false;
     }
-
     return true;
   }
+
   if (FieldDesc->isPrimitiveArray()) {
     if (FieldDesc->getPrimType() == PT_Ptr) {
       for (unsigned I = 0; I != FieldDesc->getNumElems(); ++I) {
@@ -459,12 +462,13 @@ static bool lvalFields(InterpState &S, const ASTContext &Ctx,
     }
     return true;
   }
+
   if (FieldDesc->isCompositeArray()) {
     if (FieldDesc->ElemRecord && !FieldDesc->ElemRecord->hasPtrField())
       return true;
 
     for (unsigned I = 0; I != FieldDesc->getNumElems(); ++I) {
-      Pointer Elem = Ptr.atIndex(I).narrow();
+      PtrView Elem = Ptr.atIndex(I).narrow();
       if (!lvalFields(S, Ctx, Elem, FieldDesc->getElemQualType(), Info,
                       ConstexprKind, CheckedBlocks))
         return false;
@@ -484,10 +488,14 @@ static bool lvalFields(InterpState &S, const ASTContext &Ctx,
 bool EvaluationResult::checkLValueFields(InterpState &S, const Pointer &Ptr,
                                          SourceInfo Info,
                                          ConstantExprKind ConstexprKind) {
+
+  if (!Ptr.isBlockPointer())
+    return true;
+
   QualType SourceType = getStorageType();
   llvm::SmallPtrSet<const Block *, 4> CheckedBlocks;
 
-  return lvalFields(S, Ctx.getASTContext(), Ptr, SourceType, Info,
+  return lvalFields(S, Ctx.getASTContext(), Ptr.view(), SourceType, Info,
                     ConstexprKind, CheckedBlocks);
 }
 
