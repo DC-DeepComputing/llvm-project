@@ -7,10 +7,7 @@
 
 extern "C" int printf(const char *, ...);
 
-template <typename T> T f(T a) {
-  static_assert(sizeof(T) == 0, "unsupported type");
-  return a;
-}
+template <typename T> T f(T a) { static_assert(sizeof(T) == 0, "unsupported type"); return a; }
 
 f(1.0);
 // CHECK: error: static assertion failed
