@@ -358,8 +358,10 @@ ErrorOr<TextEncodingConverter> TextEncodingConverter::create(StringRef From,
 }
 
 TextEncodingConverter *
-TextEncodingConverterCache::getConverter(StringRef SourceEncoding) const {
-  auto Iter = Converters.find(SourceEncoding);
+TextEncodingConverterCache::getConverter(StringRef SourceEncoding,
+                                          StringRef TargetEncoding) const {
+  auto Key = std::make_pair(SourceEncoding.str(), TargetEncoding.str());
+  auto Iter = Converters.find(Key);
   if (Iter != Converters.end()) {
     return Iter->second.get();
   }
@@ -369,10 +371,14 @@ TextEncodingConverterCache::getConverter(StringRef SourceEncoding) const {
 TextEncodingConverter *
 TextEncodingConverterCache::createAndInsertConverter(StringRef SourceEncoding,
                                                       StringRef TargetEncoding) {
+  // Create cache key
+  auto Key = std::make_pair(SourceEncoding.str(), TargetEncoding.str());
+  
   // Check if converter already exists
-  TextEncodingConverter *Converter = getConverter(SourceEncoding);
-  if (Converter)
-    return Converter;
+  auto Iter = Converters.find(Key);
+  if (Iter != Converters.end()) {
+    return Iter->second.get();
+  }
 
   // Don't create a converter if source and target are the same
   if (SourceEncoding == TargetEncoding)
@@ -389,6 +395,6 @@ TextEncodingConverterCache::createAndInsertConverter(StringRef SourceEncoding,
   auto NewConverter =
       std::make_unique<TextEncodingConverter>(std::move(*ErrorOrConverter));
   TextEncodingConverter *Result = NewConverter.get();
-  Converters.insert_or_assign(SourceEncoding, std::move(NewConverter));
+  Converters.try_emplace(Key, std::move(NewConverter));
   return Result;
 }

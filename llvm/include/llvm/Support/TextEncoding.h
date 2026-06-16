@@ -15,8 +15,8 @@
 #ifndef LLVM_SUPPORT_TEXT_ENCODING_H
 #define LLVM_SUPPORT_TEXT_ENCODING_H
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallString.h"
-#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
@@ -25,6 +25,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace llvm {
 
@@ -143,15 +144,19 @@ public:
 /// This is useful when you need to convert from multiple source encodings
 /// to a common target encoding (e.g., UTF-8).
 class TextEncodingConverterCache {
-  StringMap<std::unique_ptr<TextEncodingConverter>> Converters;
+  using CacheKey = std::pair<std::string, std::string>;
+  DenseMap<CacheKey, std::unique_ptr<TextEncodingConverter>> Converters;
 
 public:
-  /// Get a converter from the cache, or nullptr if not found.
+  /// Get a converter from the cache using both source and target encodings.
   /// \param[in] SourceEncoding the source character encoding name
+  /// \param[in] TargetEncoding the target character encoding name
   /// \return pointer to the converter or nullptr
-  TextEncodingConverter *getConverter(StringRef SourceEncoding) const;
+  TextEncodingConverter *getConverter(StringRef SourceEncoding,
+                                       StringRef TargetEncoding) const;
 
   /// Create and insert a converter into the cache.
+  /// The converter is cached using a pair key of source and target encodings.
   /// \param[in] SourceEncoding the source character encoding name
   /// \param[in] TargetEncoding the target character encoding name
   /// \return pointer to the converter or nullptr on error
