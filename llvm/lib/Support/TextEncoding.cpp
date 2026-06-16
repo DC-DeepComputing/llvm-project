@@ -356,3 +356,39 @@ ErrorOr<TextEncodingConverter> TextEncodingConverter::create(StringRef From,
   return std::make_error_code(std::errc::invalid_argument);
 #endif
 }
+
+TextEncodingConverter *
+TextEncodingConverterCache::getConverter(StringRef SourceEncoding) const {
+  auto Iter = Converters.find(SourceEncoding);
+  if (Iter != Converters.end()) {
+    return Iter->second.get();
+  }
+  return nullptr;
+}
+
+TextEncodingConverter *
+TextEncodingConverterCache::createAndInsertConverter(StringRef SourceEncoding,
+                                                      StringRef TargetEncoding) {
+  // Check if converter already exists
+  TextEncodingConverter *Converter = getConverter(SourceEncoding);
+  if (Converter)
+    return Converter;
+
+  // Don't create a converter if source and target are the same
+  if (SourceEncoding == TargetEncoding)
+    return nullptr;
+
+  // Create a new converter
+  ErrorOr<TextEncodingConverter> ErrorOrConverter =
+      TextEncodingConverter::create(SourceEncoding, TargetEncoding);
+  if (!ErrorOrConverter) {
+    return nullptr;
+  }
+
+  // Insert into cache and return pointer
+  auto NewConverter =
+      std::make_unique<TextEncodingConverter>(std::move(*ErrorOrConverter));
+  TextEncodingConverter *Result = NewConverter.get();
+  Converters.insert_or_assign(SourceEncoding, std::move(NewConverter));
+  return Result;
+}

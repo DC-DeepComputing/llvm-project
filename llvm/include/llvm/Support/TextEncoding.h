@@ -16,11 +16,13 @@
 #define LLVM_SUPPORT_TEXT_ENCODING_H
 
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorOr.h"
 
+#include <memory>
 #include <string>
 #include <system_error>
 
@@ -135,6 +137,26 @@ public:
       return std::string(Result);
     return EC;
   }
+};
+
+/// Utility class to manage a cache of TextEncodingConverter instances.
+/// This is useful when you need to convert from multiple source encodings
+/// to a common target encoding (e.g., UTF-8).
+class TextEncodingConverterCache {
+  StringMap<std::unique_ptr<TextEncodingConverter>> Converters;
+
+public:
+  /// Get a converter from the cache, or nullptr if not found.
+  /// \param[in] SourceEncoding the source character encoding name
+  /// \return pointer to the converter or nullptr
+  TextEncodingConverter *getConverter(StringRef SourceEncoding) const;
+
+  /// Create and insert a converter into the cache.
+  /// \param[in] SourceEncoding the source character encoding name
+  /// \param[in] TargetEncoding the target character encoding name
+  /// \return pointer to the converter or nullptr on error
+  TextEncodingConverter *createAndInsertConverter(StringRef SourceEncoding,
+                                                   StringRef TargetEncoding);
 };
 
 } // namespace llvm
