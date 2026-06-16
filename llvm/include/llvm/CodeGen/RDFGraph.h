@@ -358,6 +358,7 @@ template <typename T> struct NodeAddr {
     return !operator==(NA);
   }
 
+
   T Addr = nullptr;
   NodeId Id = 0;
 };
