@@ -144,82 +144,79 @@ bool AVRRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   assert(SPAdj == 0 && "Unexpected SPAdj value");
 
   MachineInstr &MI = *II;
-  DebugLoc dl = MI.getDebugLoc();
+  DebugLoc DL = MI.getDebugLoc();
   MachineBasicBlock &MBB = *MI.getParent();
   const MachineFunction &MF = *MBB.getParent();
   const AVRTargetMachine &TM = (const AVRTargetMachine &)MF.getTarget();
   const TargetInstrInfo &TII = *TM.getSubtargetImpl()->getInstrInfo();
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
   const TargetFrameLowering *TFI = TM.getSubtargetImpl()->getFrameLowering();
   const AVRSubtarget &STI = MF.getSubtarget<AVRSubtarget>();
-  int FrameIndex = MI.getOperand(FIOperandNum).getIndex();
-  int Offset = MFI.getObjectOffset(FrameIndex);
 
-  // Add one to the offset because SP points to an empty slot.
-  Offset += MFI.getStackSize() - TFI->getOffsetOfLocalArea() + 1;
-  // Fold incoming offset.
-  Offset += MI.getOperand(FIOperandNum + 1).getImm();
+  int FrameIndex = MI.getOperand(FIOperandNum).getIndex();
+  int FrameOffset = MI.getOperand(FIOperandNum + 1).getImm();
+
+  Register FrameReg = MI.getOpcode() == AVR::FRMIDXA
+                          ? MI.getOperand(FIOperandNum + 2).getReg()
+                          : (Register)AVR::R29R28;
+
+  int Offset =
+      TFI->getFrameIndexReference(MF, FrameIndex, FrameReg).getFixed() +
+      FrameOffset;
 
   // This is actually "load effective address" of the stack slot
   // instruction. We have only two-address instructions, thus we need to
   // expand it into move + add.
-  if (MI.getOpcode() == AVR::FRMIDX) {
+  if (MI.getOpcode() == AVR::FRMIDX || MI.getOpcode() == AVR::FRMIDXA) {
     Register DstReg = MI.getOperand(0).getReg();
-    assert(DstReg != AVR::R29R28 && "Dest reg cannot be the frame pointer");
 
-    // Copy the frame pointer.
-    if (STI.hasMOVW()) {
-      BuildMI(MBB, MI, dl, TII.get(AVR::MOVWRdRr), DstReg).addReg(AVR::R29R28);
-    } else {
-      Register DstLoReg, DstHiReg;
-      splitReg(DstReg, DstLoReg, DstHiReg);
-      BuildMI(MBB, MI, dl, TII.get(AVR::MOVRdRr), DstLoReg).addReg(AVR::R28);
-      BuildMI(MBB, MI, dl, TII.get(AVR::MOVRdRr), DstHiReg).addReg(AVR::R29);
-    }
+    TII.copyPhysReg(MBB, MI, DL, DstReg, FrameReg, false, false, false);
 
-    assert(Offset > 0 && "Invalid offset");
+    if (Offset > 0) {
+      // We need to materialize the offset via an add instruction.
+      unsigned Opcode;
 
-    // We need to materialize the offset via an add instruction.
-    unsigned Opcode;
+      // Skip over the FRMIDX/FRMIDXA instruction.
+      II++;
 
-    II++; // Skip over the FRMIDX instruction.
+      // Generally, to load a frame address two add instructions are emitted
+      // that could get folded into a single one:
+      //  movw    r31:r30, r29:r28
+      //  adiw    r31:r30, 29
+      //  adiw    r31:r30, 16
+      // to:
+      //  movw    r31:r30, r29:r28
+      //  adiw    r31:r30, 45
+      if (II != MBB.end())
+        foldFrameOffset(II, Offset, DstReg);
 
-    // Generally, to load a frame address two add instructions are emitted that
-    // could get folded into a single one:
-    //  movw    r31:r30, r29:r28
-    //  adiw    r31:r30, 29
-    //  adiw    r31:r30, 16
-    // to:
-    //  movw    r31:r30, r29:r28
-    //  adiw    r31:r30, 45
-    if (II != MBB.end())
-      foldFrameOffset(II, Offset, DstReg);
-
-    // Select the best opcode based on DstReg and the offset size.
-    switch (DstReg) {
-    case AVR::R25R24:
-    case AVR::R27R26:
-    case AVR::R31R30: {
-      if (isUInt<6>(Offset) && STI.hasADDSUBIW()) {
-        Opcode = AVR::ADIWRdK;
+      // Select the best opcode based on DstReg and the offset size.
+      switch (DstReg) {
+      case AVR::R25R24:
+      case AVR::R27R26:
+      case AVR::R31R30: {
+        if (isUInt<6>(Offset) && STI.hasADDSUBIW()) {
+          Opcode = AVR::ADIWRdK;
+          break;
+        }
+        [[fallthrough]];
+      }
+      default: {
+        // This opcode will get expanded into a pair of subi/sbci.
+        Opcode = AVR::SUBIWRdK;
+        Offset = -Offset;
         break;
       }
-      [[fallthrough]];
-    }
-    default: {
-      // This opcode will get expanded into a pair of subi/sbci.
-      Opcode = AVR::SUBIWRdK;
-      Offset = -Offset;
-      break;
-    }
+      }
+
+      MachineInstr *New = BuildMI(MBB, II, DL, TII.get(Opcode), DstReg)
+                              .addReg(DstReg, RegState::Kill)
+                              .addImm(Offset);
+
+      New->getOperand(3).setIsDead();
     }
 
-    MachineInstr *New = BuildMI(MBB, II, dl, TII.get(Opcode), DstReg)
-                            .addReg(DstReg, RegState::Kill)
-                            .addImm(Offset);
-    New->getOperand(3).setIsDead();
-
-    MI.eraseFromParent(); // remove FRMIDX
+    // Remove FRMIDX/FRMIDXA.
+    MI.eraseFromParent();
 
     return false;
   }
@@ -250,31 +247,34 @@ bool AVRRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     // a compare and branch, invalidating the contents of SREG set by the
     // compare instruction because of the add/sub pairs. Conservatively save and
     // restore SREG before and after each add/sub pair.
-    BuildMI(MBB, II, dl, TII.get(AVR::INRdA), STI.getTmpRegister())
+    BuildMI(MBB, II, DL, TII.get(AVR::INRdA), STI.getTmpRegister())
         .addImm(STI.getIORegSREG());
 
-    MachineInstr *New = BuildMI(MBB, II, dl, TII.get(AddOpc), AVR::R29R28)
-                            .addReg(AVR::R29R28, RegState::Kill)
+    MachineInstr *New = BuildMI(MBB, II, DL, TII.get(AddOpc), FrameReg)
+                            .addReg(FrameReg, RegState::Kill)
                             .addImm(AddOffset);
+
     New->getOperand(3).setIsDead();
 
     // Restore SREG.
-    BuildMI(MBB, std::next(II), dl, TII.get(AVR::OUTARr))
+    BuildMI(MBB, std::next(II), DL, TII.get(AVR::OUTARr))
         .addImm(STI.getIORegSREG())
         .addReg(STI.getTmpRegister(), RegState::Kill);
 
     // No need to set SREG as dead here otherwise if the next instruction is a
     // cond branch it will be using a dead register.
-    BuildMI(MBB, std::next(II), dl, TII.get(SubOpc), AVR::R29R28)
-        .addReg(AVR::R29R28, RegState::Kill)
+    BuildMI(MBB, std::next(II), DL, TII.get(SubOpc), FrameReg)
+        .addReg(FrameReg, RegState::Kill)
         .addImm(Offset - MaxOffset);
 
     Offset = MaxOffset;
   }
 
-  MI.getOperand(FIOperandNum).ChangeToRegister(AVR::R29R28, false);
   assert(isUInt<6>(Offset) && "Offset is out of range");
+
+  MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false);
   MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+
   return false;
 }
 
