@@ -13,11 +13,14 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/TextEncoding.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/ConvertEBCDIC.h"
+#include "llvm/Support/ManagedStatic.h"
 #include <system_error>
+#include <utility>
 
 #if HAVE_ICU
 #if HAVE_WINDOWS_ICU
@@ -357,26 +360,33 @@ ErrorOr<TextEncodingConverter> TextEncodingConverter::create(StringRef From,
 #endif
 }
 
+namespace {
+// Global cache for TextEncodingConverter instances
+using CacheKey = std::pair<std::string, std::string>;
+using ConverterCache = DenseMap<CacheKey, std::unique_ptr<TextEncodingConverter>>;
+
+static ManagedStatic<ConverterCache> GlobalConverterCache;
+} // namespace
+
 TextEncodingConverter *
-TextEncodingConverterCache::getConverter(StringRef SourceEncoding,
-                                          StringRef TargetEncoding) const {
+getTextEncodingConverter(StringRef SourceEncoding, StringRef TargetEncoding) {
   auto Key = std::make_pair(SourceEncoding.str(), TargetEncoding.str());
-  auto Iter = Converters.find(Key);
-  if (Iter != Converters.end()) {
+  auto Iter = GlobalConverterCache->find(Key);
+  if (Iter != GlobalConverterCache->end()) {
     return Iter->second.get();
   }
   return nullptr;
 }
 
 TextEncodingConverter *
-TextEncodingConverterCache::createAndInsertConverter(StringRef SourceEncoding,
-                                                      StringRef TargetEncoding) {
+createAndCacheTextEncodingConverter(StringRef SourceEncoding,
+                                     StringRef TargetEncoding) {
   // Create cache key
   auto Key = std::make_pair(SourceEncoding.str(), TargetEncoding.str());
   
   // Check if converter already exists
-  auto Iter = Converters.find(Key);
-  if (Iter != Converters.end()) {
+  auto Iter = GlobalConverterCache->find(Key);
+  if (Iter != GlobalConverterCache->end()) {
     return Iter->second.get();
   }
 
@@ -395,6 +405,6 @@ TextEncodingConverterCache::createAndInsertConverter(StringRef SourceEncoding,
   auto NewConverter =
       std::make_unique<TextEncodingConverter>(std::move(*ErrorOrConverter));
   TextEncodingConverter *Result = NewConverter.get();
-  Converters.try_emplace(Key, std::move(NewConverter));
+  GlobalConverterCache->try_emplace(Key, std::move(NewConverter));
   return Result;
 }

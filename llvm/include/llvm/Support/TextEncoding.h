@@ -140,29 +140,21 @@ public:
   }
 };
 
-/// Utility class to manage a cache of TextEncodingConverter instances.
-/// This is useful when you need to convert from multiple source encodings
-/// to a common target encoding (e.g., UTF-8).
-class TextEncodingConverterCache {
-  using CacheKey = std::pair<std::string, std::string>;
-  DenseMap<CacheKey, std::unique_ptr<TextEncodingConverter>> Converters;
+/// Get a cached TextEncodingConverter from the global cache.
+/// \param[in] SourceEncoding the source character encoding name
+/// \param[in] TargetEncoding the target character encoding name
+/// \return pointer to the converter or nullptr if not found
+LLVM_ABI TextEncodingConverter *
+getTextEncodingConverter(StringRef SourceEncoding, StringRef TargetEncoding);
 
-public:
-  /// Get a converter from the cache using both source and target encodings.
-  /// \param[in] SourceEncoding the source character encoding name
-  /// \param[in] TargetEncoding the target character encoding name
-  /// \return pointer to the converter or nullptr
-  TextEncodingConverter *getConverter(StringRef SourceEncoding,
-                                       StringRef TargetEncoding) const;
-
-  /// Create and insert a converter into the cache.
-  /// The converter is cached using a pair key of source and target encodings.
-  /// \param[in] SourceEncoding the source character encoding name
-  /// \param[in] TargetEncoding the target character encoding name
-  /// \return pointer to the converter or nullptr on error
-  TextEncodingConverter *createAndInsertConverter(StringRef SourceEncoding,
-                                                   StringRef TargetEncoding);
-};
+/// Create and cache a TextEncodingConverter in the global cache.
+/// The converter is cached using a pair key of source and target encodings.
+/// \param[in] SourceEncoding the source character encoding name
+/// \param[in] TargetEncoding the target character encoding name
+/// \return pointer to the converter or nullptr on error
+LLVM_ABI TextEncodingConverter *
+createAndCacheTextEncodingConverter(StringRef SourceEncoding,
+                                     StringRef TargetEncoding);
 
 } // namespace llvm
 
