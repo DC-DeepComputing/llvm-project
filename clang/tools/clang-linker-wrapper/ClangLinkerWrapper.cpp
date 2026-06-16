@@ -789,8 +789,8 @@ wrapDeviceImages(ArrayRef<std::unique_ptr<MemoryBuffer>> Buffers,
                  const ArgList &Args, OffloadKind Kind) {
   llvm::TimeTraceScope TimeScope("Wrap bundled images");
 
-  // We use the discrete tools if we are in verbose mode.
-  if (Verbose && !Args.hasArg(OPT_print_wrapped_module))
+  // We use the discrete tools if we are in verbose mode with '--save-temps'.
+  if (Verbose && SaveTemps && !Args.hasArg(OPT_print_wrapped_module))
     return wrapDeviceImagesVerbose(Buffers, Args, Kind);
 
   SmallVector<ArrayRef<char>, 4> BuffersToWrap;
@@ -887,8 +887,12 @@ bundleOpenMPVerbose(ArrayRef<OffloadingImage> Images, const ArgList &Args) {
       return std::move(Err);
 
     auto BufferOrErr = MemoryBuffer::getFileOrSTDIN(*BinaryOrErr);
-    if (std::error_code EC = BufferOrErr.getError())
-      return createFileError(*BinaryOrErr, EC);
+    if (std::error_code EC = BufferOrErr.getError()) {
+      if (DryRun)
+        BufferOrErr = MemoryBuffer::getMemBuffer("", *BinaryOrErr);
+      else
+        return createFileError(*BinaryOrErr, EC);
+    }
     Buffers.emplace_back(std::move(*BufferOrErr));
   }
 
@@ -934,8 +938,12 @@ bundleCuda(ArrayRef<OffloadingImage> Images, const ArgList &Args) {
       llvm::MemoryBuffer::getFileOrSTDIN(*FileOrErr);
 
   SmallVector<std::unique_ptr<MemoryBuffer>> Buffers;
-  if (std::error_code EC = ImageOrError.getError())
-    return createFileError(*FileOrErr, EC);
+  if (std::error_code EC = ImageOrError.getError()) {
+    if (DryRun)
+      ImageOrError = MemoryBuffer::getMemBuffer("", *FileOrErr);
+    else
+      return createFileError(*FileOrErr, EC);
+  }
   Buffers.emplace_back(std::move(*ImageOrError));
 
   return std::move(Buffers);
@@ -957,8 +965,12 @@ bundleHIP(ArrayRef<OffloadingImage> Images, const ArgList &Args) {
       llvm::MemoryBuffer::getFileOrSTDIN(*FileOrErr);
 
   SmallVector<std::unique_ptr<MemoryBuffer>> Buffers;
-  if (std::error_code EC = ImageOrError.getError())
-    return createFileError(*FileOrErr, EC);
+  if (std::error_code EC = ImageOrError.getError()) {
+    if (DryRun)
+      ImageOrError = MemoryBuffer::getMemBuffer("", *FileOrErr);
+    else
+      return createFileError(*FileOrErr, EC);
+  }
   Buffers.emplace_back(std::move(*ImageOrError));
 
   return std::move(Buffers);
@@ -972,8 +984,8 @@ bundleLinkedOutput(ArrayRef<OffloadingImage> Images, const ArgList &Args,
   llvm::TimeTraceScope TimeScope("Bundle linked output");
   switch (Kind) {
   case OFK_OpenMP:
-    return Verbose ? bundleOpenMPVerbose(Images, Args)
-                   : bundleOpenMP(Images, Args);
+    return (Verbose && SaveTemps) ? bundleOpenMPVerbose(Images, Args)
+                                  : bundleOpenMP(Images, Args);
   case OFK_SYCL:
     return bundleSYCL(Images);
   case OFK_Cuda:
@@ -1145,7 +1157,7 @@ linkAndWrapDeviceFiles(ArrayRef<SmallVector<OffloadFile>> LinkerInputFiles,
           llvm::MemoryBuffer::getFileOrSTDIN(*OutputOrErr);
       if (std::error_code EC = FileOrErr.getError()) {
         if (DryRun)
-          FileOrErr = MemoryBuffer::getMemBuffer("");
+          FileOrErr = MemoryBuffer::getMemBuffer("", *OutputOrErr);
         else
           return createFileError(*OutputOrErr, EC);
       }
@@ -1376,7 +1388,7 @@ getDeviceInput(const ArgList &Args) {
       return std::move(Err);
 
     for (auto &Binary : Binaries) {
-      if (Verbose)
+      if (Verbose && SaveTemps)
         SourceForImage.try_emplace(
             Binary.getBinary()->getMemoryBufferRef().getBufferIdentifier(),
             Saver.save(StringRef(*Filename)));
@@ -1442,7 +1454,7 @@ getDeviceInput(const ArgList &Args) {
   for (auto &[ID, Input] : InputFiles)
     InputsForTarget.emplace_back(std::move(Input));
 
-  if (Verbose)
+  if (Verbose && SaveTemps)
     if (Error Err = emitExtractCommands(InputsForTarget, SourceForImage))
       return std::move(Err);
 
