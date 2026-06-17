@@ -198,25 +198,6 @@ Value *PHITransAddr::translateSubExpr(Value *V, BasicBlock *CurBB,
       return addAsInput(V);
     }
 
-    // Fold a value-preserving zext/sext of a trunc back to the original value.
-    // For an index select coming from a narrower induction variable we often
-    // get e.g. `zext nneg (trunc nuw i64 %iv to i32) to i64`, which is exactly
-    // %iv.  Recognising this lets the translated address match an existing
-    // wider-typed address (`gep base, %iv`) used elsewhere in the loop.
-    if ((Cast->getOpcode() == Instruction::ZExt ||
-         Cast->getOpcode() == Instruction::SExt)) {
-      if (auto *Trunc = dyn_cast<TruncInst>(PHIIn)) {
-        Value *Src = Trunc->getOperand(0);
-        bool NoWrap = Cast->getOpcode() == Instruction::ZExt
-                          ? Trunc->hasNoUnsignedWrap()
-                          : Trunc->hasNoSignedWrap();
-        if (Src->getType() == Cast->getType() && NoWrap) {
-          RemoveInstInputs(PHIIn, InstInputs);
-          return addAsInput(Src);
-        }
-      }
-    }
-
     // Otherwise we have to see if a casted version of the incoming pointer
     // is available.  If so, we can use it, otherwise we have to fail.
     for (User *U : PHIIn->users()) {
