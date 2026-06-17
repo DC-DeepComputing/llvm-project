@@ -369,7 +369,7 @@ using ConverterCache = DenseMap<CacheKey, std::unique_ptr<TextEncodingConverter>
 static ManagedStatic<ConverterCache> GlobalConverterCache;
 } // namespace
 
-TextEncodingConverter *
+ErrorOr<TextEncodingConverter *>
 TextEncodingConverterCache::getOrCreateConverter(StringRef SourceEncoding,
                                                    StringRef TargetEncoding) {
   // Create cache key
@@ -383,13 +383,13 @@ TextEncodingConverterCache::getOrCreateConverter(StringRef SourceEncoding,
 
   // Don't create a converter if source and target are the same
   if (SourceEncoding == TargetEncoding)
-    return nullptr;
+    return std::make_error_code(std::errc::invalid_argument);
 
   // Create a new converter
   ErrorOr<TextEncodingConverter> ErrorOrConverter =
       TextEncodingConverter::create(SourceEncoding, TargetEncoding);
   if (!ErrorOrConverter) {
-    return nullptr;
+    return ErrorOrConverter.getError();
   }
 
   // Insert into cache and return pointer

@@ -148,8 +148,8 @@ public:
   /// converter, caches it, and returns it.
   /// \param[in] SourceEncoding the source character encoding name
   /// \param[in] TargetEncoding the target character encoding name
-  /// \return pointer to the converter or nullptr on error
-  LLVM_ABI static TextEncodingConverter *
+  /// \return pointer to the converter or an error code
+  LLVM_ABI static ErrorOr<TextEncodingConverter *>
   getOrCreateConverter(StringRef SourceEncoding, StringRef TargetEncoding);
 };
 
