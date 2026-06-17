@@ -4399,7 +4399,7 @@ Sema::SubstTemplateName(SourceLocation TemplateKWLoc,
                                             NameLoc);
 }
 
-static const Decl *getCanonicalLocalDecl(const Decl *D, Sema &SemaRef) {
+static const Decl *getCanonicalParmVarDecl(const Decl *D) {
   // When storing ParmVarDecls in the local instantiation scope, we always
   // want to use the ParmVarDecl from the canonical function declaration,
   // since the map is then valid for any redeclaration or definition of that
@@ -4412,15 +4412,13 @@ static const Decl *getCanonicalLocalDecl(const Decl *D, Sema &SemaRef) {
       if (i < FD->getNumParams() && FD->getParamDecl(i) == PV)
         return FD->getCanonicalDecl()->getParamDecl(i);
     }
-    return D;
   }
-  return SemaRef.getCanonicalLocalDecl(D);
+  return D;
 }
-
 
 llvm::PointerUnion<Decl *, LocalInstantiationScope::DeclArgumentPack *> *
 LocalInstantiationScope::getInstantiationOfIfExists(const Decl *D) {
-  D = getCanonicalLocalDecl(D, SemaRef);
+  D = getCanonicalParmVarDecl(D);
   for (LocalInstantiationScope *Current = this; Current;
        Current = Current->Outer) {
 
@@ -4482,7 +4480,7 @@ LocalInstantiationScope::findInstantiationOf(const Decl *D) {
 }
 
 void LocalInstantiationScope::InstantiatedLocal(const Decl *D, Decl *Inst) {
-  D = getCanonicalLocalDecl(D, SemaRef);
+  D = getCanonicalParmVarDecl(D);
   llvm::PointerUnion<Decl *, DeclArgumentPack *> &Stored = LocalDecls[D];
   if (Stored.isNull()) {
 #ifndef NDEBUG
@@ -4504,7 +4502,7 @@ void LocalInstantiationScope::InstantiatedLocal(const Decl *D, Decl *Inst) {
 
 void LocalInstantiationScope::InstantiatedLocalPackArg(const Decl *D,
                                                        VarDecl *Inst) {
-  D = getCanonicalLocalDecl(D, SemaRef);
+  D = getCanonicalParmVarDecl(D);
   DeclArgumentPack *Pack = cast<DeclArgumentPack *>(LocalDecls[D]);
   Pack->push_back(Inst);
 }
@@ -4518,7 +4516,7 @@ void LocalInstantiationScope::MakeInstantiatedLocalArgPack(const Decl *D) {
            "Creating local pack after instantiation of local");
 #endif
 
-  D = getCanonicalLocalDecl(D, SemaRef);
+  D = getCanonicalParmVarDecl(D);
   llvm::PointerUnion<Decl *, DeclArgumentPack *> &Stored = LocalDecls[D];
   DeclArgumentPack *Pack = new DeclArgumentPack;
   Stored = Pack;
