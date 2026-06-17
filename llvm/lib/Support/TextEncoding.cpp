@@ -17,6 +17,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/AutoConvert.h"
 #include "llvm/Support/ConvertEBCDIC.h"
 #include "llvm/Support/ManagedStatic.h"
 #include <system_error>
@@ -369,18 +370,8 @@ static ManagedStatic<ConverterCache> GlobalConverterCache;
 } // namespace
 
 TextEncodingConverter *
-getTextEncodingConverter(StringRef SourceEncoding, StringRef TargetEncoding) {
-  auto Key = std::make_pair(SourceEncoding.str(), TargetEncoding.str());
-  auto Iter = GlobalConverterCache->find(Key);
-  if (Iter != GlobalConverterCache->end()) {
-    return Iter->second.get();
-  }
-  return nullptr;
-}
-
-TextEncodingConverter *
-createAndCacheTextEncodingConverter(StringRef SourceEncoding,
-                                     StringRef TargetEncoding) {
+TextEncodingConverterCache::getOrCreateConverter(StringRef SourceEncoding,
+                                                   StringRef TargetEncoding) {
   // Create cache key
   auto Key = std::make_pair(SourceEncoding.str(), TargetEncoding.str());
   
@@ -407,4 +398,29 @@ createAndCacheTextEncodingConverter(StringRef SourceEncoding,
   TextEncodingConverter *Result = NewConverter.get();
   GlobalConverterCache->try_emplace(Key, std::move(NewConverter));
   return Result;
+}
+
+
+ErrorOr<std::optional<std::string>>
+llvm::getEncodingNameFromFileTag(const Twine &FileName, const int FD) {
+#ifdef __MVS__
+  ErrorOr<__ccsid_t> TagOrErr = getzOSFileTag(FileName, FD);
+  if (!TagOrErr)
+    return TagOrErr.getError();
+  
+  __ccsid_t Tag = *TagOrErr;
+  if (Tag == 0)
+    return std::nullopt;
+  
+  // Format the tag as a string using printf format "%03d"
+  // %d = print integer in decimal
+  // 3 = minimum field width of 3 characters (pads with leading zeros)
+  // 0 = pad with leading zeros instead of spaces
+  // Buffer sized to hold maximum int value plus null terminator
+  char Buffer[16];
+  snprintf(Buffer, sizeof(Buffer), "%03d", Tag);
+  return std::optional<std::string>(std::string(Buffer));
+#else
+  return std::nullopt;
+#endif
 }

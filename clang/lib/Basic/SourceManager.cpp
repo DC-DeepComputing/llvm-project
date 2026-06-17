@@ -592,7 +592,19 @@ FileID SourceManager::createFileID(FileEntryRef SourceFile,
   SrcMgr::ContentCache &IR = getOrCreateContentCache(SourceFile,
                                                      isSystem(FileCharacter));
 
-  llvm::ErrorOr<int> Ccsid = llvm::getFileTag(SourceFile.getName());
+  llvm::ErrorOr<std::optional<std::string>> Ccsid =
+      llvm::getEncodingNameFromFileTag(SourceFile.getName());
+  if (!Ccsid) {
+    Diag.Report(SourceLocation(), diag::err_cannot_open_file)
+        << SourceFile.getName() << Ccsid.getError().message();
+    return FileID();
+  }
+  
+  if (Ccsid > 0) {
+     
+ 
+}
+    
   if (Ccsid && *Ccsid > 0) {
   #ifndef NDEBUG
   // Either the content cache has never been used for a FileID (and, if we are
