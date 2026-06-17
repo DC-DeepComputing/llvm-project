@@ -601,8 +601,11 @@ FileID SourceManager::createFileID(FileEntryRef SourceFile,
   }
   
   if (Ccsid > 0) {
-     
- 
+    llvm::TextEncodingConverter *FileTagConverter =
+      TextEncodingConverterCache::getOrCreateConverter(Ccsid, "UTF-8");
+    if (FileTagConverter)
+      Converter = FileTagConverter
+  }
 }
     
   if (Ccsid && *Ccsid > 0) {

@@ -21,13 +21,6 @@ llvm::StringMap<std::unique_ptr<llvm::TextEncodingConverter>> FromFiletagEncodin
 
 public:
   llvm::TextEncodingConverter *getConverter(ConversionAction Action) const;
-  static llvm::TextEncodingConverter *
-      getFromFiletagEncodingConverter(TextEncodingConfig &TEC,
-                                      llvm::StringRef FiletagEncoding);
-  static llvm::TextEncodingConverter *
-      createAndInsertFromFiletagEncodingConverter(TextEncodingConfig &TEC,
-                                                  llvm::StringRef FiletagEncoding,
-                                                  clang::DiagnosticsEngine &Diag);
 };
 
 #endif
