@@ -1983,6 +1983,10 @@ OptimizeFunctions(Module &M,
     if (!F.hasLocalLinkage())
       continue;
 
+    // Ensure function definition is available for interprocedural analysis.
+    if (!F.isDefinitionExact())
+      continue;
+
     // If we have an inalloca parameter that we can safely remove the
     // inalloca attribute from, do so. This unlocks optimizations that
     // wouldn't be safe in the presence of inalloca.
@@ -2451,6 +2455,9 @@ static Function *hasSideeffectFreeStaticResolution(GlobalIFunc &IF) {
   if (Resolver->isInterposable())
     return nullptr;
 
+  if (Resolver->hasFnAttribute(Attribute::NoIPA))
+    return nullptr;
+
   // Only handle functions that have been optimized into a single basic block.
   auto It = Resolver->begin();
   if (++It != Resolver->end())
@@ -2569,6 +2576,9 @@ static bool OptimizeNonTrivialIFuncs(
       continue;
 
     if (Resolver->isInterposable())
+      continue;
+
+    if (Resolver->hasFnAttribute(Attribute::NoIPA))
       continue;
 
     SmallVector<Function *> Versions;
