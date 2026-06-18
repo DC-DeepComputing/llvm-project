@@ -30,16 +30,15 @@ namespace mlir {
 namespace xegpu {
 namespace uArch {
 
-struct Xe2Plus : public uArch {
-  Xe2Plus(Kind kind, llvm::ArrayRef<const Instruction *> instructionRegistry,
-          const XeCoreInfo &xeCore)
+struct Xe2 : public uArch {
+  Xe2(Kind kind, llvm::ArrayRef<const Instruction *> instructionRegistry,
+      const XeCoreInfo &xeCore)
       : uArch(kind, instructionRegistry), xeCore(xeCore) {}
   int getSubgroupSize() const override { return 16; }
   unsigned getGeneralPackedFormatBitSize() const override { return 32; }
 
   static bool classof(const uArch *u) {
-    return u->getKind() >= Kind::Xe2Plus_First &&
-           u->getKind() <= Kind::Xe2Plus_Last;
+    return u->getKind() >= Kind::Xe2_First && u->getKind() <= Kind::Xe2_Last;
   }
 
 protected:
@@ -269,19 +268,11 @@ protected:
   const unsigned packedFormatBitSizeB;
 };
 
-struct SpirvLoadGatherInstruction : public LoadGatherInstructionInterface {
-  int32_t getMaxLaneLoadSize(int32_t bitWidth) const override { return 16; }
-};
-
-struct SpirvStoreScatterInstruction : public StoreScatterInstructionInterface {
-  int32_t getMaxLaneStoreSize(int32_t bitWidth) const override { return 16; }
-};
-
 //===----------------------------------------------------------------------===//
 // uArch instances
 //===----------------------------------------------------------------------===//
 
-struct PVCuArch final : public Xe2Plus {
+struct PVCuArch final : public Xe2 {
   static llvm::ArrayRef<const Instruction *> getInstructionRegistryArr() {
     static const SubgroupMatrixMultiplyAcc dpasInst{16, 32};
     static const Subgroup2DBlockLoadInstruction loadNdInst;
@@ -296,8 +287,8 @@ struct PVCuArch final : public Xe2Plus {
   }
 
   PVCuArch()
-      : Xe2Plus(Kind::PVC, getInstructionRegistryArr(),
-                XeCoreInfo(8, SharedMemory(512 * 1024, 4), 8, 8) // xeCore
+      : Xe2(Kind::PVC, getInstructionRegistryArr(),
+            XeCoreInfo(8, SharedMemory(512 * 1024, 4), 8, 8) // xeCore
         ) {}
   static bool classof(const uArch *u) { return u->getKind() == Kind::PVC; }
   static const uArch *getInstance() {
@@ -306,7 +297,7 @@ struct PVCuArch final : public Xe2Plus {
   }
 };
 
-struct BMGuArch : public Xe2Plus {
+struct BMGuArch : public Xe2 {
   static llvm::ArrayRef<const Instruction *> getInstructionRegistryArr() {
     static const SubgroupMatrixMultiplyAcc dpasInst{16, 32};
     static const Subgroup2DBlockLoadInstruction loadNdInst;
@@ -321,8 +312,8 @@ struct BMGuArch : public Xe2Plus {
   }
 
   BMGuArch()
-      : Xe2Plus(Kind::BMG, getInstructionRegistryArr(),
-                XeCoreInfo(8, SharedMemory(256 * 1024, 4), 8, 8) // xeCore
+      : Xe2(Kind::BMG, getInstructionRegistryArr(),
+            XeCoreInfo(8, SharedMemory(256 * 1024, 4), 8, 8) // xeCore
         ) {}
   static bool classof(const uArch *u) { return u->getKind() == Kind::BMG; }
   static const uArch *getInstance() {
@@ -331,43 +322,6 @@ struct BMGuArch : public Xe2Plus {
   }
 };
 
-struct CRIuArch : public Xe2Plus {
-  static llvm::ArrayRef<const Instruction *> getInstructionRegistryArr() {
-    static const SubgroupMatrixMultiplyAcc dpasInst{16, 32};
-    static const SubgroupScaledMatrixMultiplyAcc dpasMxInst{16, 32};
-    static const Subgroup2DBlockLoadInstruction loadNdInst;
-    static const Subgroup2DBlockStoreInstruction storeNdInst;
-    static const Subgroup2DBlockPrefetchInstruction prefetchNdInst;
-    static const SpirvStoreScatterInstruction storeScatterInst;
-    static const SpirvLoadGatherInstruction loadGatherInst;
-    static const Instruction *arr[] = {
-        &dpasInst,       &dpasMxInst,       &loadNdInst,    &storeNdInst,
-        &prefetchNdInst, &storeScatterInst, &loadGatherInst};
-    return arr;
-  }
-
-  CRIuArch()
-      : Xe2Plus(Kind::CRI, getInstructionRegistryArr(),
-                // Using bmg config as placeholder
-                // TODO: Update to actual XeCore and SharedMemory config
-                XeCoreInfo(8, SharedMemory(256 * 1024, 4), 8, 8) // xeCore
-        ) {}
-  static bool classof(const uArch *u) { return u->getKind() == Kind::CRI; }
-  static const uArch *getInstance() {
-    static const CRIuArch instance;
-    return reinterpret_cast<const uArch *>(&instance);
-  }
-};
-
-inline const uArch *getUArch(llvm::StringRef archName) {
-  if (archName.equals_insensitive("pvc"))
-    return PVCuArch::getInstance();
-  if (archName.equals_insensitive("bmg"))
-    return BMGuArch::getInstance();
-  if (archName.equals_insensitive("cri"))
-    return CRIuArch::getInstance();
-  return nullptr;
-}
 } // namespace uArch
 } // namespace xegpu
 } // namespace mlir
