@@ -21,6 +21,8 @@
 #include <OffloadAPI.h>
 
 #include <memory>
+#include <mutex>
+#include <vector>
 
 _LIBSYCL_BEGIN_NAMESPACE_SYCL
 namespace detail {
@@ -71,6 +73,10 @@ public:
   /// Waits for completion of all commands submitted to this queue.
   void wait();
 
+  void waitAndThrow();
+
+  void throwAsynchronous();
+
   /// Enqueues a kernel to liboffload.
   /// Kernel parameters like dependencies and range must be passed in advance by
   /// calling setKernelParameters.
@@ -96,6 +102,8 @@ public:
   void setKernelParameters(std::vector<EventImplPtr> &&Events,
                            const detail::UnifiedRangeView &Range);
 
+  async_handler getAsyncHandler() const { return MAsyncHandler; }
+
 private:
   // Queue features.
   ol_queue_handle_t MOffloadQueue = {};
@@ -109,11 +117,7 @@ private:
   struct KernelSubmitInfo {
     EventImplPtr LastEvent;
     ol_kernel_launch_size_args_t Range;
-    // TODO: consider storing EventImplPtr here, it will work with plain handle
-    // only because submission is done within queue::submit call. Otherwise we
-    // need to ensure that event handle is still alive by keeping our own copy
-    // of EventImpl.
-    std::vector<ol_event_handle_t> DepEvents;
+    std::vector<EventImplPtr> DepEvents;
   };
   inline static thread_local KernelSubmitInfo MCurrentSubmitInfo = {};
 };
