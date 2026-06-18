@@ -1527,8 +1527,13 @@ def ZEXT : ExtensionPseudo<(outs DREGS:$dt), (ins GPR8:$src), "zext\t$dt, $src",
 
 // This pseudo gets expanded into a movw+adiw thus it clobbers SREG.
 let Defs = [SREG], hasSideEffects = 0 in
-def FRMIDX : Pseudo<(outs DLDREGS:$dst), (ins DLDREGS:$src, i16imm:$src2),
-                    "frmidx\t$dst, $src, $src2", []>;
+def FRMIDX : Pseudo<(outs DLDREGS:$dst), (ins DLDREGS:$src, i16imm:$off),
+                    "frmidx\t$dst, $src, $off", []>;
+
+let Defs = [SREG], hasSideEffects = 0 in
+def FRMIDXA : Pseudo<(outs DLDREGS:$dst),
+                     (ins DLDREGS:$src, i16imm:$off, DLDREGS:$sp),
+                     "frmidxa\t$dst, $src, $off, $sp", []>;
 
 // The instructions STDSPQRr and STDWSPQRr are used to store to the stack
 // frame. The most accurate implementation would be to load the SP into

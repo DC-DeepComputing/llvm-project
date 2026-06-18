@@ -38,6 +38,10 @@ void AVRInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                const DebugLoc &DL, Register DestReg,
                                Register SrcReg, bool KillSrc,
                                bool RenamableDest, bool RenamableSrc) const {
+  if (DestReg == SrcReg) {
+    return;
+  }
+
   const AVRRegisterInfo &TRI = *STI.getRegisterInfo();
   unsigned Opc;
 

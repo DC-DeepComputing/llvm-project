@@ -23,6 +23,8 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/TargetFrameLowering.h"
+#include "llvm/Support/ErrorHandling.h"
 
 namespace llvm {
 
@@ -54,7 +56,16 @@ void AVRFrameLowering::emitPrologue(MachineFunction &MF,
   const AVRInstrInfo &TII = *STI.getInstrInfo();
   const AVRMachineFunctionInfo *AFI = MF.getInfo<AVRMachineFunctionInfo>();
   const MachineRegisterInfo &MRI = MF.getRegInfo();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
   bool HasFP = hasFP(MF);
+
+  // TODO
+  // Register FrameReg;
+  // if (!MFI.isDeadObjectIndex(AFI->AlignedStackObjectIdx)) {
+  //   assert(getFrameIndexReference(MF, AFI->AlignedStackObjectIdx, FrameReg) ==
+  //              StackOffset::getFixed(3) &&
+  //          "Aligned stack object was allocated at an unexpected offset");
+  // }
 
   // Interrupt handlers re-enable interrupts in function entry.
   if (AFI->isInterruptHandler()) {
@@ -93,7 +104,6 @@ void AVRFrameLowering::emitPrologue(MachineFunction &MF,
     return;
   }
 
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
   unsigned FrameSize = MFI.getStackSize() - AFI->getCalleeSavedFrameSize();
 
   // Skip the callee-saved push instructions.
@@ -174,9 +184,9 @@ void AVRFrameLowering::emitEpilogue(MachineFunction &MF,
 
   DebugLoc DL = MBBI->getDebugLoc();
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  unsigned FrameSize = MFI.getStackSize() - AFI->getCalleeSavedFrameSize();
   const AVRSubtarget &STI = MF.getSubtarget<AVRSubtarget>();
   const AVRInstrInfo &TII = *STI.getInstrInfo();
+  unsigned FrameSize = MFI.getStackSize() - AFI->getCalleeSavedFrameSize();
 
   // Early exit if there is no need to restore the frame pointer.
   if (!FrameSize && !MF.getFrameInfo().hasVarSizedObjects()) {
@@ -222,6 +232,32 @@ void AVRFrameLowering::emitEpilogue(MachineFunction &MF,
   restoreStatusRegister(MF, MBB);
 }
 
+StackOffset AVRFrameLowering::getFrameIndexReference(const MachineFunction &MF,
+                                                     int FI,
+                                                     Register &FrameReg) const {
+  int64_t Offset;
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+
+  switch (MFI.getStackID(FI)) {
+  case TargetStackID::Default:
+    Offset = MFI.getObjectOffset(FI) + MFI.getOffsetAdjustment() +
+             MFI.getStackSize() - getOffsetOfLocalArea() + 1;
+
+    assert(Offset > 0);
+    break;
+
+  case TargetStackID::AvrAlign:
+    Offset = MFI.getObjectOffset(FI);
+    assert(Offset >= 0);
+    break;
+
+  default:
+    llvm_unreachable("Unsupported stack!");
+  }
+
+  return StackOffset::getFixed(Offset);
+}
+
 // Return true if the specified function should have a dedicated frame
 // pointer register. This is true if the function meets any of the following
 // conditions:
@@ -232,10 +268,10 @@ void AVRFrameLowering::emitEpilogue(MachineFunction &MF,
 // Notice that strictly this is not a frame pointer because it contains SP after
 // frame allocation instead of having the original SP in function entry.
 bool AVRFrameLowering::hasFPImpl(const MachineFunction &MF) const {
-  const AVRMachineFunctionInfo *FuncInfo = MF.getInfo<AVRMachineFunctionInfo>();
+  const AVRMachineFunctionInfo *AFI = MF.getInfo<AVRMachineFunctionInfo>();
 
-  return (FuncInfo->getHasSpills() || FuncInfo->getHasAllocas() ||
-          FuncInfo->getHasStackArgs() ||
+  return (AFI->getHasSpills() || AFI->getHasAllocas() ||
+          AFI->getHasStackArgs() || AFI->getHasAlignedStack() ||
           MF.getFrameInfo().hasVarSizedObjects());
 }
 
@@ -444,8 +480,7 @@ struct AVRFrameAnalyzer : public MachineFunctionPass {
       // about fixed size allocas so do not give false positives if only
       // variable sized allocas are present.
       for (unsigned i = 0, e = MFI.getObjectIndexEnd(); i != e; ++i) {
-        // Variable sized objects have size 0.
-        if (MFI.getObjectSize(i)) {
+        if (MFI.isVariableSizedObjectIndex(i) && !MFI.isDeadObjectIndex(i)) {
           AFI->setHasAllocas(true);
           break;
         }
