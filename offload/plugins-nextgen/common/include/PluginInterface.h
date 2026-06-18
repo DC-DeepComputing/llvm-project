@@ -1291,6 +1291,9 @@ struct GenericDeviceTy : public DeviceAllocatorTy {
   /// deallocated by the allocator.
   llvm::SmallVector<DeviceImageTy *> LoadedImages;
 
+  /// Device address of the '__llvm_rpc_client' global used for symbolizing.
+  uintptr_t RPCClientBaseAddr = 0;
+
 private:
   /// Get and set the stack size and heap size for the device. If not used, the
   /// plugin can implement the setters as no-op and setting the output

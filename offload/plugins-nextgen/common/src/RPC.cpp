@@ -12,6 +12,9 @@
 #include "Shared/RPCOpcodes.h"
 
 #include "PluginInterface.h"
+#include "Sanitizer.h"
+
+#include "sanitizer/gpu_sanitizer.h"
 
 #include "shared/rpc.h"
 #include "shared/rpc_opcodes.h"
@@ -60,6 +63,13 @@ rpc::RPCStatus handleOffloadOpcodes(plugin::GenericDeviceTy &Device,
     Port.send([&](rpc::Buffer *Buffer, uint32_t ID) {
       Buffer->data[0] = static_cast<uint64_t>(Results[ID]);
       delete[] reinterpret_cast<char *>(Args[ID]);
+    });
+    break;
+  }
+  case UBSAN_GPU_REPORT_OPCODE: {
+    Port.recv([&](rpc::Buffer *Buffer, uint32_t) {
+      reportGPUUBSan(Device,
+                     *reinterpret_cast<__ubsan_gpu_report *>(Buffer->data));
     });
     break;
   }
@@ -237,6 +247,10 @@ Error RPCServerTy::initDevice(plugin::GenericDeviceTy &Device,
   if (auto Err =
           Handler.getGlobalMetadataFromDevice(Device, Image, ClientGlobal))
     return Err;
+
+  // Cache the device address so sanitizer reports can be rebased after the
+  // image has been unloaded from the device.
+  Device.RPCClientBaseAddr = reinterpret_cast<uintptr_t>(ClientGlobal.getPtr());
 
   rpc::Client client(NumPorts, RPCBuffer);
   if (auto Err = Device.dataSubmit(ClientGlobal.getPtr(), &client,

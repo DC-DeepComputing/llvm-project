@@ -628,7 +628,6 @@ Error GenericDeviceTy::deinit(GenericPluginTy &Plugin) {
   for (auto &I : LoadedImages)
     if (auto Err = unloadBinary(I))
       return Err;
-  LoadedImages.clear();
 
   // Delete the memory manager before deinitializing the device. Otherwise,
   // we may delete device allocations after the device is deinitialized.
@@ -646,6 +645,7 @@ Error GenericDeviceTy::deinit(GenericPluginTy &Plugin) {
   if (RPCServer)
     if (auto Err = RPCServer->deinitDevice(*this))
       return Err;
+  LoadedImages.clear();
 
 #ifdef OMPT_SUPPORT
   if (ompt::Initialized) {
