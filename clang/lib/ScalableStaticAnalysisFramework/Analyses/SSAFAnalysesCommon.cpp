@@ -119,7 +119,7 @@ public:
 };
 } // namespace
 
-void ssaf::findContributors(ASTContext &Ctx,
+void ssaf::findContributors(ASTContext &Ctx, const SSAFOptions & /*Options*/,
                             std::vector<const NamedDecl *> &Contributors) {
   ContributorFinder Finder;
   Finder.TraverseAST(Ctx);

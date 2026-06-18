@@ -72,7 +72,7 @@ void clang::ssaf::UnsafeBufferUsageTUSummaryExtractor::HandleTranslationUnit(
     ASTContext &Ctx) {
   std::vector<const NamedDecl *> Contributors;
 
-  findContributors(Ctx, Contributors);
+  findContributors(Ctx, getOptions(), Contributors);
   for (auto *CD : Contributors) {
     auto EntitySummary = extractEntitySummary(CD, Ctx);
 
