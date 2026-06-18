@@ -901,6 +901,36 @@ void CIRGenFunction::emitImplicitAssignmentOperatorBody(FunctionArgList &args) {
   assert(!cir::MissingFeatures::incrementProfileCounter());
   assert(!cir::MissingFeatures::runCleanupsScope());
 
+  // For a memcpy-equivalent assignment operator, copy the whole object, then
+  // fall through to emit the trailing `return *this`.
+  if (assignOp->isMemcpyEquivalentSpecialMember(getContext())) {
+    CanQualType recordTy =
+        getContext().getCanonicalTagType(assignOp->getParent());
+    LValue dest = makeNaturalAlignAddrLValue(loadCXXThis(), recordTy);
+    mlir::Value srcPtr = builder.createLoad(getLoc(assignOp->getLocation()),
+                                            getAddrOfLocalVar(args.back()));
+    LValue src = makeNaturalAlignAddrLValue(srcPtr, recordTy);
+    emitAggregateAssign(dest, src, recordTy);
+
+    // The whole-object copy above subsumes the implicit memberwise field
+    // copies -- per-field assignment expressions, or a builtin memcpy call for
+    // array members -- so only the trailing `return *this` still needs to be
+    // emitted.  Those copies are all expressions; assert that nothing else
+    // appears rather than silently dropping an unexpected statement.
+    for (Stmt *s : rootCS->body()) {
+      if (isa<ReturnStmt>(s)) {
+        if (emitStmt(s, /*useCurrentScope=*/true).failed())
+          cgm.error(s->getBeginLoc(),
+                    "failed to emit return in implicit assignment operator");
+        continue;
+      }
+      assert(isa<Expr>(s) &&
+             "unexpected statement in memcpy-equivalent assignment operator "
+             "body");
+    }
+    return;
+  }
+
   // Classic codegen uses a special class to attempt to replace member
   // initializers with memcpy. We could possibly defer that to the
   // lowering or optimization phases to keep the memory accesses more
