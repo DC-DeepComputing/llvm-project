@@ -4427,6 +4427,11 @@ public:
                                              KnownBits &Known,
                                              const MachineFunction &MF) const;
 
+  /// Determine which bits of an sret pointer are known to be 0.
+  /// The default implementation preserves the known bits passed into it.
+  virtual void computeKnownBitsForSRetPointer(KnownBits &Known,
+                                              const MachineFunction &MF) const;
+
   /// This method can be implemented by targets that want to expose additional
   /// information about sign bits to the DAG Combiner. The DemandedElts
   /// argument allows us to only collect the minimum sign bits that are shared
@@ -5116,6 +5121,10 @@ public:
     // Return true by default to get preexisting behavior.
     return true;
   }
+
+  /// Annotate an sret pointer with known-bits assertions.
+  SDValue annotateSRetPointer(SDValue Ptr, SelectionDAG &DAG,
+                              const SDLoc &DL) const;
 
   /// This hook must be implemented to lower outgoing return values, described
   /// by the Outs array, into the specified DAG. The implementation should
