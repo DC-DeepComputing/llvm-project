@@ -18,6 +18,14 @@ Align CHERICapabilityFormatBase<Derived, AddressType>::getRequiredAlignment(
 }
 
 template <typename Derived, typename AddressType>
+TailPaddingAmount
+CHERICapabilityFormatBase<Derived, AddressType>::getRequiredTailPadding(
+    AddressType Length) {
+  return static_cast<TailPaddingAmount>(
+      llvm::alignTo(Length, getRequiredAlignment(Length)) - Length);
+}
+
+template <typename Derived, typename AddressType>
 AddressType
 CHERICapabilityFormatBase<Derived, AddressType>::getRepresentableLength(
     AddressType Length) {
