@@ -3866,3 +3866,53 @@ struct [[gsl::Pointer()]] PtrWithInt { int x; };
 PtrWithInt f() {
   return PtrWithInt{10};
 }
+
+// A scope-exit destructor or cleanup callback may read a borrow the object
+// holds. The analysis never sees the out-of-line body, so it is modeled as a
+// use of the object: a borrowed-from object destroyed earlier (reverse-
+// declaration order) is reported.
+namespace ScopeExitUse {
+struct [[gsl::Pointer]] Ref {
+  std::string_view sv;
+  Ref() = default;
+  Ref &operator=(std::string_view s [[clang::lifetime_capture_by(this)]]);
+  ~Ref(); // non-trivial, out-of-line: may read sv
+};
+
+void dtor_reverse_order() {
+  Ref r;                // destroyed LAST
+  std::string backing;  // destroyed FIRST
+  r = backing;          // expected-warning {{local variable 'backing' does not live long enough}}
+}                       // expected-note {{destroyed here}} expected-note {{later used here}}
+
+void dtor_safe_order() {
+  std::string backing;
+  Ref r;
+  r = backing; // no-warning
+}
+
+struct [[gsl::Pointer]] TrivialRef {
+  std::string_view sv;
+  TrivialRef &operator=(std::string_view s [[clang::lifetime_capture_by(this)]]);
+  // trivial destructor cannot read sv
+};
+void trivial_dtor_no_use() {
+  TrivialRef r;
+  std::string backing;
+  r = backing; // no-warning
+}
+
+void cleanup_ref(Ref *r); // out-of-line: may read r->sv
+void cleanup_reverse_order() {
+  Ref g __attribute__((cleanup(cleanup_ref))); // cleaned up LAST  // expected-note {{later used here}}
+  std::string backing;                          // destroyed FIRST
+  g = backing; // expected-warning {{local variable 'backing' does not live long enough}}
+}              // expected-note {{destroyed here}}
+
+void cleanup_safe_order() {
+  std::string backing;
+  Ref g __attribute__((cleanup(cleanup_ref)));
+  g = backing; // no-warning
+}
+} // namespace ScopeExitUse
+
