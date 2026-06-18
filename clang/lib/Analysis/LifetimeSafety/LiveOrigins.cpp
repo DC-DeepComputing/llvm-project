@@ -64,6 +64,8 @@ static SourceLocation GetFactLoc(CausingFactType F) {
       return FieldEsc->getFieldDecl()->getLocation();
     if (auto *GlobalEsc = dyn_cast<GlobalEscapeFact>(OEF))
       return GlobalEsc->getGlobal()->getLocation();
+    if (auto *CaptureEsc = dyn_cast<CaptureEscapeFact>(OEF))
+      return CaptureEsc->getLoc();
   }
   llvm_unreachable("unhandled causing fact in PointerUnion");
 }
