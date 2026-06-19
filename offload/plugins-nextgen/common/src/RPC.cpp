@@ -67,6 +67,8 @@ rpc::RPCStatus handleOffloadOpcodes(plugin::GenericDeviceTy &Device,
     break;
   }
   case UBSAN_GPU_REPORT_OPCODE: {
+    static_assert(sizeof(__ubsan_gpu_report) <= sizeof(rpc::Buffer),
+                  "Report does not fit in a single packet");
     Port.recv([&](rpc::Buffer *Buffer, uint32_t) {
       reportGPUUBSan(Device, Device.getRPCServer()->getSanitizerTables(),
                      *reinterpret_cast<__ubsan_gpu_report *>(Buffer->data));
