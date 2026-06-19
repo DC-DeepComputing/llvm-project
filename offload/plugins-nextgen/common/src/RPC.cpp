@@ -68,7 +68,7 @@ rpc::RPCStatus handleOffloadOpcodes(plugin::GenericDeviceTy &Device,
   }
   case UBSAN_GPU_REPORT_OPCODE: {
     Port.recv([&](rpc::Buffer *Buffer, uint32_t) {
-      reportGPUUBSan(Device,
+      reportGPUUBSan(Device, Device.getRPCServer()->getSanitizerTables(),
                      *reinterpret_cast<__ubsan_gpu_report *>(Buffer->data));
     });
     break;
@@ -190,12 +190,15 @@ void RPCServerTy::ServerThread::run() {
 }
 
 RPCServerTy::RPCServerTy(plugin::GenericPluginTy &Plugin)
-    : Buffers(std::make_unique<void *[]>(Plugin.getNumDevices())),
+    : Sanitizers(std::make_unique<SanitizerTables>()),
+      Buffers(std::make_unique<void *[]>(Plugin.getNumDevices())),
       Devices(std::make_unique<plugin::GenericDeviceTy *[]>(
           Plugin.getNumDevices())),
       Thread(new ServerThread(Buffers.get(), Devices.get(),
                               Plugin.getNumDevices(), BufferMutex, Callbacks)) {
 }
+
+RPCServerTy::~RPCServerTy() = default;
 
 llvm::Error RPCServerTy::startThread() {
   Thread->startThread();
@@ -250,7 +253,8 @@ Error RPCServerTy::initDevice(plugin::GenericDeviceTy &Device,
 
   // Cache the device address so sanitizer reports can be rebased after the
   // image has been unloaded from the device.
-  Device.RPCClientBaseAddr = reinterpret_cast<uintptr_t>(ClientGlobal.getPtr());
+  Device.setRPCClientBaseAddr(
+      &Image, reinterpret_cast<uintptr_t>(ClientGlobal.getPtr()));
 
   rpc::Client client(NumPorts, RPCBuffer);
   if (auto Err = Device.dataSubmit(ClientGlobal.getPtr(), &client,
@@ -261,6 +265,12 @@ Error RPCServerTy::initDevice(plugin::GenericDeviceTy &Device,
   Devices[Device.getDeviceId()] = &Device;
 
   return Error::success();
+}
+
+void RPCServerTy::drainDevice(plugin::GenericDeviceTy &Device) {
+  std::lock_guard<decltype(BufferMutex)> Lock(BufferMutex);
+  if (void *Buffer = Buffers[Device.getDeviceId()])
+    flushServer(Device, Buffer, Callbacks);
 }
 
 Error RPCServerTy::deinitDevice(plugin::GenericDeviceTy &Device) {

@@ -41,6 +41,7 @@
 #include "omp-tools.h"
 #endif
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/Hashing.h"
@@ -1291,8 +1292,19 @@ struct GenericDeviceTy : public DeviceAllocatorTy {
   /// deallocated by the allocator.
   llvm::SmallVector<DeviceImageTy *> LoadedImages;
 
-  /// Device address of the '__llvm_rpc_client' global used for symbolizing.
-  uintptr_t RPCClientBaseAddr = 0;
+  /// Device address of each image's '__llvm_rpc_client' global.
+  llvm::DenseMap<DeviceImageTy *, uintptr_t> RPCClientBaseAddrs;
+
+  /// Record the device address of \p Image's RPC client global.
+  void setRPCClientBaseAddr(DeviceImageTy *Image, uintptr_t Addr) {
+    RPCClientBaseAddrs[Image] = Addr;
+  }
+
+  /// Device address of \p Image's RPC client global, or 0 if unknown.
+  uintptr_t getRPCClientBaseAddr(DeviceImageTy *Image) const {
+    auto It = RPCClientBaseAddrs.find(Image);
+    return It == RPCClientBaseAddrs.end() ? 0 : It->second;
+  }
 
 private:
   /// Get and set the stack size and heap size for the device. If not used, the

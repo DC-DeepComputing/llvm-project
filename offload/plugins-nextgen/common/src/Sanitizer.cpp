@@ -11,8 +11,8 @@
 #include "PluginInterface.h"
 #include "Utils/ELF.h"
 
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
-#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/DebugInfo/DWARF/DWARFContext.h"
 #include "llvm/Object/ObjectFile.h"
@@ -54,37 +54,28 @@ std::optional<uint64_t> getSymbolValue(const object::ObjectFile &Obj,
   return *ValueOrErr;
 }
 
-// Deduplicates reports on the same program counter and kind, so a whole grid
-// tripping one check yields a single diagnostic.
-bool isNewReport(uint64_t PC, StringRef Kind) {
-  static std::mutex Mtx;
-  static StringSet<> Seen;
-  SmallString<64> Key(Kind);
-  Key += ':' + utohexstr(PC);
-  std::lock_guard<std::mutex> Guard(Mtx);
-  return Seen.insert(Key).second;
-}
-
-} // namespace
-
-void llvm::omp::target::reportGPUUBSan(plugin::GenericDeviceTy &Device,
-                                       const __ubsan_gpu_report &R) {
-  // The device sends a fixed-width, null-terminated kind.
-  size_t KindLen = strnlen(R.kind, UBSAN_GPU_KIND_MAX);
-  StringRef Kind(R.kind, KindLen);
-  if (Kind.empty())
-    return;
-
-  // Drop duplicates before the expensive ELF/DWARF parsing below.
-  if (!isNewReport(R.pc, Kind))
-    return;
-
-  // Use the RPC client as a reference symbol to map the program counter to its
-  // location in the original image. Then find its DWARF debug information.
+/// A loaded image selected to symbolize a report against, holding the data
+/// needed to rebase raw device addresses into image VAs.
+struct ResolvedImage {
   std::unique_ptr<object::ObjectFile> Obj;
   std::unique_ptr<DWARFContext> DICtx;
   uint64_t ClientValue = 0;
   uint64_t ClientDeviceAddr = 0;
+
+  explicit operator bool() const { return static_cast<bool>(Obj); }
+
+  /// Map a raw device address to its address inside the resolved image.
+  uint64_t rebase(uint64_t DeviceAddr) const {
+    return DeviceAddr - ClientDeviceAddr + ClientValue;
+  }
+};
+
+/// Find the loaded image that contains this program counter, using the RPC
+/// client symbol as a reference point. Each image carries its own client at a
+/// distinct device address, captured per image when its RPC server was
+/// initialized, so the cached base for this image is used to rebase.
+ResolvedImage selectImage(plugin::GenericDeviceTy &Device, uint64_t PC) {
+  ResolvedImage Result;
   for (plugin::DeviceImageTy *Image : Device.LoadedImages) {
     if (!Image)
       continue;
@@ -97,27 +88,59 @@ void llvm::omp::target::reportGPUUBSan(plugin::GenericDeviceTy &Device,
     std::optional<uint64_t> CV = getSymbolValue(**ObjOrErr, RPCClientSymbol);
     if (!CV)
       continue;
-    uint64_t Base = Device.RPCClientBaseAddr;
-    uint64_t PC = R.pc - Base + *CV;
-    // '__builtin_return_address' yields the return PC; step back into the call.
-    bool PCResolved =
-        !utils::elf::findFunctionSymbol(**ObjOrErr, PC ? PC - 1 : PC).empty();
-    if (!Obj || PCResolved) {
-      ClientValue = *CV;
-      ClientDeviceAddr = Base;
-      DICtx = DWARFContext::create(**ObjOrErr);
-      Obj = std::move(*ObjOrErr);
+    uint64_t Base = Device.getRPCClientBaseAddr(Image);
+    if (!Base)
+      continue;
+    uint64_t ImagePC = PC - Base + *CV;
+    // '__builtin_return_address' yields the return PC, step back into the call.
+    bool PCResolved = !utils::elf::findFunctionSymbol(
+                           **ObjOrErr, ImagePC ? ImagePC - 1 : ImagePC)
+                           .empty();
+    if (!Result.Obj || PCResolved) {
+      Result.ClientValue = *CV;
+      Result.ClientDeviceAddr = Base;
+      Result.DICtx = DWARFContext::create(**ObjOrErr);
+      Result.Obj = std::move(*ObjOrErr);
     }
     if (PCResolved)
       break;
   }
+  return Result;
+}
 
-  uint64_t ImagePC = Obj ? R.pc - ClientDeviceAddr + ClientValue : R.pc;
+} // namespace
+
+// Deduplicates reports on the same program counter and kind, so a whole grid
+// tripping one check yields a single diagnostic.
+bool llvm::omp::target::SanitizerTables::isNewReport(uint64_t PC,
+                                                     StringRef Kind) {
+  SmallString<64> Key(Kind);
+  Key += ':' + utohexstr(PC);
+  std::lock_guard<std::mutex> Guard(Mtx);
+  return Reports.insert(Key).second;
+}
+
+void llvm::omp::target::reportGPUUBSan(plugin::GenericDeviceTy &Device,
+                                       SanitizerTables &Tables,
+                                       const __ubsan_gpu_report &R) {
+  // The device sends a fixed-width, null-terminated kind.
+  size_t KindLen = strnlen(R.kind, UBSAN_GPU_KIND_MAX);
+  StringRef Kind(R.kind, KindLen);
+  if (Kind.empty())
+    return;
+
+  // Drop duplicates before the expensive ELF/DWARF parsing below.
+  if (!Tables.isNewReport(R.pc, Kind))
+    return;
+
+  ResolvedImage Image = selectImage(Device, R.pc);
+
+  uint64_t ImagePC = Image ? Image.rebase(R.pc) : R.pc;
   uint64_t LookupPC = ImagePC ? ImagePC - 1 : ImagePC;
 
   SmallVector<utils::elf::SourceLocation> Frames;
-  if (Obj)
-    Frames = utils::elf::symbolize(*DICtx, LookupPC);
+  if (Image)
+    Frames = utils::elf::symbolize(*Image.DICtx, LookupPC);
 
   // Without debug info there is nothing to symbolize, so fall back to the same
   // minimal line the device runtime prints on the host.

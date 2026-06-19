@@ -11,14 +11,32 @@
 
 #include "sanitizer/gpu_sanitizer.h"
 
+#include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/StringSet.h"
+
+#include <cstdint>
+#include <mutex>
+
 namespace llvm::omp::target {
 namespace plugin {
 struct GenericDeviceTy;
 } // namespace plugin
 
+/// Deduplication tables for GPU sanitizer diagnostics.
+struct SanitizerTables {
+  /// Records a minimal-runtime (UBSan) diagnostic, returning true the first
+  /// time this program counter and kind are seen.
+  bool isNewReport(uint64_t PC, StringRef Kind);
+
+private:
+  std::mutex Mtx;
+  StringSet<> Reports;
+};
+
 /// Symbolize and print one GPU UndefinedBehaviorSanitizer diagnostic against
 /// \p Device's loaded images, in a format reminiscent of the host sanitizers.
-void reportGPUUBSan(plugin::GenericDeviceTy &Device,
+/// \p Tables deduplicates repeated diagnostics.
+void reportGPUUBSan(plugin::GenericDeviceTy &Device, SanitizerTables &Tables,
                     const __ubsan_gpu_report &Report);
 
 } // namespace llvm::omp::target
