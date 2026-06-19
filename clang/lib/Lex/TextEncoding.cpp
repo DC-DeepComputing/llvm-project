@@ -35,10 +35,11 @@ TextEncoding::setConvertersFromOptions(TextEncoding &TEC,
     return std::error_code();
   ErrorOr<TextEncodingConverter> ErrorOrConverter =
       llvm::TextEncodingConverter::create(UTF8, TEC.LiteralEncoding);
-  if (ErrorOrConverter)
+  if (ErrorOrConverter) {
     TEC.ToLiteralEncodingConverter =
         new TextEncodingConverter(std::move(*ErrorOrConverter));
-  else
+    TInfo.ExecStrConverter = TEC.ToLiteralEncodingConverter;
+  } else
     return ErrorOrConverter.getError();
 
   ErrorOrConverter = llvm::TextEncodingConverter::create(
