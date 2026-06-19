@@ -19,7 +19,7 @@
 
 [shader("compute")]
 [numthreads(1,1,1)]
-int entry() {
+void entry() {
   // Verify that the alias is generated inside the hlsl namespace.
   hlsl::vector<float, 2> Vec2 = {1.0, 2.0};
 
@@ -49,5 +49,5 @@ int entry() {
 
   // CHECK: DeclStmt
   // CHECK-NEXT: VarDecl {{.*}} ImpVec4 'vector<>':'vector<float, 4>' cinit
-  return 1;
+  return;
 }
