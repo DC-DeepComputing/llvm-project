@@ -541,15 +541,6 @@ namespace  AArch64ISB {
 #include "AArch64GenSystemOperands.inc"
 }
 
-namespace  AArch64TSB {
-  struct TSB : SysAlias {
-    using SysAlias::SysAlias;
-  };
-#define GET_TSBValues_DECL
-#define GET_TSBsList_DECL
-#include "AArch64GenSystemOperands.inc"
-}
-
 namespace AArch64PRFM {
   struct PRFM : SysAlias {
     using SysAlias::SysAlias;
@@ -701,50 +692,51 @@ namespace AArch64PState {
 }
 
 namespace AArch64PSBHint {
-  struct PSB : SysAlias {
-    using SysAlias::SysAlias;
-  };
-#define GET_PSBValues_DECL
-#define GET_PSBsList_DECL
-#include "AArch64GenSystemOperands.inc"
-}
-
-namespace AArch64PHint {
-struct PHint {
-  const char *Name;
-  unsigned Encoding;
-  FeatureBitset FeaturesRequired;
-
-  bool haveFeatures(FeatureBitset ActiveFeatures) const {
-    return ActiveFeatures[llvm::AArch64::FeatureAll] ||
-           (FeaturesRequired & ActiveFeatures) == FeaturesRequired;
-  }
-};
-
-#define GET_PHintValues_DECL
-#define GET_PHintsList_DECL
-#include "AArch64GenSystemOperands.inc"
-
-const PHint *lookupPHintByName(StringRef);
-const PHint *lookupPHintByEncoding(uint16_t);
-} // namespace AArch64PHint
-
-namespace AArch64BTIHint {
-  struct BTI : SysAlias {
-    using SysAlias::SysAlias;
-  };
-#define GET_BTIValues_DECL
-#define GET_BTIsList_DECL
-#include "AArch64GenSystemOperands.inc"
-}
-
-namespace AArch64CMHPriorityHint {
-struct CMHPriorityHint : SysAlias {
+struct PSBHint : SysAlias {
   using SysAlias::SysAlias;
 };
-#define GET_CMHPRIORITYHINT_DECL
+#define GET_PSBHINT_DECL
 #include "AArch64GenSystemOperands.inc"
-} // namespace AArch64CMHPriorityHint
+} // namespace AArch64PSBHint
+
+namespace AArch64PCDPHint {
+struct PCDPHint : SysAlias {
+  using SysAlias::SysAlias;
+};
+
+#define GET_PCDPHINT_DECL
+#include "AArch64GenSystemOperands.inc"
+} // namespace AArch64PCDPHint
+
+namespace AArch64BTIHint {
+struct BTIHint : SysAlias {
+  using SysAlias::SysAlias;
+};
+#define GET_BTIHINT_DECL
+#include "AArch64GenSystemOperands.inc"
+
+  inline static bool isHintSpaceBTI(int64_t Imm) {
+    return Imm >= 32 && Imm < 64 && lookupBTIHintByEncoding(Imm - 32);
+  }
+}
+
+namespace AArch64SHUHint {
+struct SHUHint : SysAlias {
+  using SysAlias::SysAlias;
+};
+
+#define GET_SHUHINT_DECL
+#include "AArch64GenSystemOperands.inc"
+} // namespace AArch64SHUHint
+
+namespace AArch64TSBHint {
+struct TSBHint : SysAlias {
+  using SysAlias::SysAlias;
+};
+
+#define GET_TSBHINT_DECL
+#include "AArch64GenSystemOperands.inc"
+} // namespace AArch64TSBHint
 
 namespace AArch64TIndexHint {
 struct TIndex : SysAlias {

@@ -1861,27 +1861,36 @@ let mayStore = 1, mayLoad = 1, hasSideEffects = 1 in
     let Inst{11-5} = imm;
   }
 
-def PHintInstOperand : AsmOperandClass {
-    let Name = "PHint";
-    let ParserMethod = "tryParsePHintInstOperand";
+def PCDPHintOperand : AsmOperandClass {
+  let Name = "PCDPHint";
+  let ParserMethod = "tryParsePCDPHintOperand";
 }
 
-def phint_op : Operand<i32> {
-    let ParserMatchClass = PHintInstOperand;
-    let PrintMethod = "printPHintOp";
-    let OperandType = "OPERAND_IMMEDIATE";
-    let MIOperandInfo = (ops i32imm: $policy);
-    let DecoderMethod = "DecodeUImm<3>";
+def pcdphint_op : Operand<i32> {
+  let ParserMatchClass = PCDPHintOperand;
+  let PrintMethod = "printPCDPHintOp";
+  let MCOperandPredicate = [{
+    if (!MCOp.isImm() || MCOp.getImm() < 48)
+      return false;
+    return AArch64PCDPHint::lookupPCDPHintByEncoding(MCOp.getImm() - 48);
+  }];
+  let OperandType = "OPERAND_IMMEDIATE";
 }
 
-class STSHHI
-    : SimpleSystemI<0, (ins phint_op:$policy), "stshh", "\t$policy", []>,
-      Sched<[WriteHint]> {
-  bits<1> policy;
-  let Inst{20-12} = 0b000110010;
-  let Inst{11-8} = 0b0110;
-  let Inst{7-6} = 0b00;
-  let Inst{5} = policy;
+def SHUHintOperand : AsmOperandClass {
+  let Name = "SHUHint";
+  let ParserMethod = "tryParseSHUHintOperand";
+}
+
+def shuhint_op : Operand<i32> {
+  let ParserMatchClass = SHUHintOperand;
+  let PrintMethod = "printSHUHintOp";
+  let MCOperandPredicate = [{
+    if (!MCOp.isImm() || MCOp.getImm() < 50)
+      return false;
+    return AArch64SHUHint::lookupSHUHintByEncoding(MCOp.getImm() - 50);
+  }];
+  let OperandType = "OPERAND_IMMEDIATE";
 }
 
 // System instructions taking a single literal operand which encodes into
@@ -1954,7 +1963,7 @@ def msr_sysreg_op : Operand<i32> {
 
 def PSBHintOperand : AsmOperandClass {
   let Name = "PSBHint";
-  let ParserMethod = "tryParsePSBHint";
+  let ParserMethod = "tryParsePSBHintOperand";
 }
 def psbhint_op : Operand<i32> {
   let ParserMatchClass = PSBHintOperand;
@@ -1962,16 +1971,34 @@ def psbhint_op : Operand<i32> {
   let MCOperandPredicate = [{
     // Check, if operand is valid, to fix exhaustive aliasing in disassembly.
     // "psb" is an alias to "hint" only for certain values of CRm:Op2 fields.
-    if (!MCOp.isImm())
+    if (!MCOp.isImm() || MCOp.getImm() < 16)
       return false;
-    return AArch64PSBHint::lookupPSBByEncoding(MCOp.getImm()) != nullptr;
+    return AArch64PSBHint::lookupPSBHintByEncoding(MCOp.getImm() - 16);
+  }];
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+
+def TSBHintOperand : AsmOperandClass {
+  let Name = "TSBHint";
+  let ParserMethod = "tryParseTSBHintOperand";
+}
+
+def tsbhint_op : Operand<i32> {
+  let ParserMatchClass = TSBHintOperand;
+  let PrintMethod = "printTSBHintOp";
+  let MCOperandPredicate = [{
+    // Check, if operand is valid, to fix exhaustive aliasing in disassembly.
+    // "tsb" is an alias to "hint" only for certain values of CRm:Op2 fields.
+    if (!MCOp.isImm() || MCOp.getImm() < 16)
+      return false;
+    return AArch64TSBHint::lookupTSBHintByEncoding(MCOp.getImm() - 16);
   }];
   let OperandType = "OPERAND_IMMEDIATE";
 }
 
 def BTIHintOperand : AsmOperandClass {
   let Name = "BTIHint";
-  let ParserMethod = "tryParseBTIHint";
+  let ParserMethod = "tryParseBTIHintOperand";
 }
 def btihint_op : Operand<i32> {
   let ParserMatchClass = BTIHintOperand;
@@ -1980,23 +2007,7 @@ def btihint_op : Operand<i32> {
     // "bti" is an alias to "hint" only for certain values of CRm:Op2 fields.
     if (!MCOp.isImm())
       return false;
-    return AArch64BTIHint::lookupBTIByEncoding(MCOp.getImm() ^ 32) != nullptr;
-  }];
-  let OperandType = "OPERAND_IMMEDIATE";
-}
-
-def CMHPriorityHintOperand : AsmOperandClass {
-  let Name = "CMHPriorityHint";
-  let ParserMethod = "tryParseCMHPriorityHint";
-}
-
-def CMHPriorityHint_op : Operand<i32> {
-  let ParserMatchClass = CMHPriorityHintOperand;
-  let PrintMethod = "printCMHPriorityHintOp";
-  let MCOperandPredicate = [{
-    if (!MCOp.isImm())
-      return false;
-    return AArch64CMHPriorityHint::lookupCMHPriorityHintByEncoding(MCOp.getImm()) != nullptr;
+    return AArch64BTIHint::isHintSpaceBTI(MCOp.getImm());
   }];
   let OperandType = "OPERAND_IMMEDIATE";
 }
@@ -13598,37 +13609,6 @@ multiclass SIMDThreeSameVectorFP8MatrixMul<string asm, SDPatternOperator OpNode>
                                                (v16i8 V128:$Rm)))]> {
       let Predicates = [HasNEON, HasF8F32MM];
     }
-}
-
-//----------------------------------------------------------------------------
-// Contention Management Hints - FEAT_CMH
-//----------------------------------------------------------------------------
-
-class SHUHInst<string asm> : I<
-    (outs),
-    (ins CMHPriorityHint_op:$priority),
-    asm, "\t$priority", "", []>, Sched<[]> {
-  bits<1> priority;
-  let Inst{31-12} = 0b11010101000000110010;
-  let Inst{11-8}  = 0b0110;
-  let Inst{7-6}   = 0b01;
-  let Inst{5}     = priority;
-  let Inst{4-0}   = 0b11111;
-}
-
-multiclass SHUH<string asm> {
-  def NAME : SHUHInst<asm>;
-  def      : InstAlias<asm, (!cast<Instruction>(NAME) 0), 1>;
-}
-
-class STCPHInst<string asm> : I<
-    (outs),
-    (ins),
-    asm, "", "", []>, Sched<[]> {
-    let Inst{31-12} = 0b11010101000000110010;
-    let Inst{11-8}  = 0b0110;
-    let Inst{7-5}   = 0b100;
-    let Inst{4-0}   = 0b11111;
 }
 
 //---

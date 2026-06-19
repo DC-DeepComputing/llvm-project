@@ -60,13 +60,6 @@ namespace llvm {
 }
 
 namespace llvm {
-  namespace AArch64TSB {
-#define GET_TSBsList_IMPL
-#include "AArch64GenSystemOperands.inc"
-  }
-}
-
-namespace llvm {
   namespace AArch64PRFM {
 #define GET_PRFMsList_IMPL
 #include "AArch64GenSystemOperands.inc"
@@ -118,31 +111,38 @@ namespace llvm {
 }
 
 namespace llvm {
-  namespace AArch64PSBHint {
-#define GET_PSBsList_IMPL
+namespace AArch64PSBHint {
+#define GET_PSBHINT_IMPL
 #include "AArch64GenSystemOperands.inc"
-  }
-}
+} // namespace AArch64PSBHint
+} // namespace llvm
 
 namespace llvm {
-namespace AArch64PHint {
-#define GET_PHintsList_IMPL
+namespace AArch64PCDPHint {
+#define GET_PCDPHINT_IMPL
 #include "AArch64GenSystemOperands.inc"
-} // namespace AArch64PHint
+} // namespace AArch64PCDPHint
 } // namespace llvm
 
 namespace llvm {
   namespace AArch64BTIHint {
-#define GET_BTIsList_IMPL
+#define GET_BTIHINT_IMPL
 #include "AArch64GenSystemOperands.inc"
   }
 }
 
 namespace llvm {
-namespace AArch64CMHPriorityHint {
-#define GET_CMHPRIORITYHINT_IMPL
+namespace AArch64SHUHint {
+#define GET_SHUHINT_IMPL
 #include "AArch64GenSystemOperands.inc"
-} // namespace AArch64CMHPriorityHint
+} // namespace AArch64SHUHint
+} // namespace llvm
+
+namespace llvm {
+namespace AArch64TSBHint {
+#define GET_TSBHINT_IMPL
+#include "AArch64GenSystemOperands.inc"
+} // namespace AArch64TSBHint
 } // namespace llvm
 
 namespace llvm {
