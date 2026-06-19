@@ -5416,7 +5416,7 @@ bool Compiler<Emitter>::visitDtorCall(const VarDecl *VD, const APValue &Value) {
   return this->emitDestructionPop(D, VD);
 }
 
-class ParamFinder : public DynamicRecursiveASTVisitorBase<true> {
+class ParamFinder : public ConstDynamicRecursiveASTVisitor {
 public:
   llvm::SmallPtrSet<const ParmVarDecl *, 1> FoundParams;
   explicit ParamFinder() {}
