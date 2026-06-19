@@ -245,3 +245,13 @@ namespace DtorOrder {
 
 
 }
+
+namespace ImplicitValueInit {
+  struct B {int m; };
+  struct Ints2 : public virtual B{
+    int a = 10;
+    int b;
+  };
+  constexpr Ints2 ints22; // expected-error {{without a user-provided default constructor}}
+  static_assert(ints22.m == 0);
+}

@@ -1934,12 +1934,6 @@ bool Compiler<Emitter>::VisitImplicitValueInitExpr(
     if (RD->isInvalidDecl())
       return false;
 
-    if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD);
-        CXXRD && CXXRD->getNumVBases() > 0) {
-      // TODO: Diagnose.
-      return false;
-    }
-
     const Record *R = getRecord(QT);
     if (!R)
       return false;
