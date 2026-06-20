@@ -55,4 +55,16 @@ extern FILE *stderr;
 #define SEEK_END 2
 #endif
 
+#ifndef L_tmpnam
+#define L_tmpnam 20
+#endif
+
+#ifndef TMP_MAX
+#define TMP_MAX 238328
+#endif
+
+#ifndef P_tmpdir
+#define P_tmpdir "/tmp"
+#endif
+
 #endif // LLVM_LIBC_MACROS_STDIO_MACROS_H
