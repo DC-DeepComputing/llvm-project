@@ -255,3 +255,33 @@ namespace ImplicitValueInit {
   constexpr Ints2 ints22; // expected-error {{without a user-provided default constructor}}
   static_assert(ints22.m == 0);
 }
+
+namespace Ctors {
+
+  struct K {
+    int k;
+    constexpr K(int k) : k(k) {}
+  };
+
+  struct A : public virtual K {
+    int a;
+    constexpr A(int a) : a(a), K(12) {}
+  };
+
+  struct B : public virtual A {
+    constexpr B() : A(100), K(200) {}
+    constexpr B(int) : K(200), A(100) {}
+  };
+
+  constexpr B b{};
+  static_assert(b.a == 100);
+  static_assert(b.k == 200);
+
+  constexpr B b2{-1};
+  static_assert(b2.a == 100);
+  static_assert(b2.k == 200);
+
+  constexpr A a{13};
+  static_assert(a.a == 13);
+  static_assert(a.k == 12);
+}
