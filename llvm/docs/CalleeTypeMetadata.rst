@@ -7,11 +7,12 @@ Introduction
 This ``!callee_type`` metadata is introduced to support the generation of a call graph
 section in the object file.  The ``!callee_type`` metadata is used
 to identify the types of the intended callees of indirect call instructions. The ``!callee_type`` metadata is a
-list of one or more generalized ``!type`` metadata objects (See :doc:`TypeMetadata`) with each ``!type``
+list of one or more generalized ``!callgraph`` metadata objects (See :doc:`CallgraphMetadata`) with each ``!callgraph``
 metadata pointing to a callee's :ref:`type identifier <calleetype-type-identifier>`.
-LLVM's `Control Flow Integrity (CFI)`_ also uses the ``!type`` metadata in its implementation.
 
-.. _Control Flow Integrity (CFI): https://clang.llvm.org/docs/ControlFlowIntegrity.html
+While ``!callee_type`` and ``!callgraph`` are private to the Call Graph Section pipeline and contain no offsets,
+LLVM's `Control Flow Integrity (CFI)`_ uses a structurally similar ``!type`` metadata in its implementation (See :doc:`TypeMetadata`),
+which shares the same type identifier format but includes a leading offset for vtable compatibility.
 
 .. _calleetype-type-identifier:
 
@@ -31,3 +32,5 @@ To avoid mismatched pointer types, generalizations are applied.
 Pointers in return and argument types are treated as equivalent as long as the qualifiers for the 
 type they point to match. For example, ``char*``, ``char**``, and ``int*`` are considered equivalent
 types. However, ``char*`` and ``const char*`` are considered distinct types.
+
+.. _Control Flow Integrity (CFI): https://clang.llvm.org/docs/ControlFlowIntegrity.html
