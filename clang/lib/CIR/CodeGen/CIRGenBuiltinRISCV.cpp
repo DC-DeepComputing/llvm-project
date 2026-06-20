@@ -168,7 +168,10 @@ CIRGenFunction::emitRISCVBuiltinExpr(unsigned builtinID, const CallExpr *e) {
   }
 
   // XCValu
-  case RISCV::BI__builtin_riscv_cv_alu_addN:
+  case RISCV::BI__builtin_riscv_cv_alu_addN: {
+    intrinsicName = "riscv.cv.alu.addN";
+    break;
+  }
   case RISCV::BI__builtin_riscv_cv_alu_addRN:
   case RISCV::BI__builtin_riscv_cv_alu_adduN:
   case RISCV::BI__builtin_riscv_cv_alu_adduRN:
