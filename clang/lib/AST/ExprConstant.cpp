@@ -2183,7 +2183,8 @@ static bool CheckEvaluationResult(CheckEvaluationResultKind CERK,
                                   QualType Type, const APValue &Value,
                                   ConstantExprKind Kind,
                                   const FieldDecl *SubobjectDecl,
-                                  CheckedTemporaries &CheckedTemps);
+                                  CheckedTemporaries &CheckedTemps,
+                                  bool Toplevel = true);
 
 /// Check that this reference or pointer core constant expression is a valid
 /// value for an address or reference constant expression. Return true if we
@@ -2428,7 +2429,8 @@ static bool CheckEvaluationResult(CheckEvaluationResultKind CERK,
                                   QualType Type, const APValue &Value,
                                   ConstantExprKind Kind,
                                   const FieldDecl *SubobjectDecl,
-                                  CheckedTemporaries &CheckedTemps) {
+                                  CheckedTemporaries &CheckedTemps,
+                                  bool Toplevel) {
   if (!Value.hasValue()) {
     if (SubobjectDecl) {
       Info.FFDiag(DiagLoc, diag::note_constexpr_uninitialized)
@@ -2474,6 +2476,8 @@ static bool CheckEvaluationResult(CheckEvaluationResultKind CERK,
     if (const CXXRecordDecl *CD = dyn_cast<CXXRecordDecl>(RD)) {
       unsigned BaseIndex = 0;
       for (const CXXBaseSpecifier &BS : CD->bases()) {
+        if (BS.isVirtual())
+          continue;
         const APValue &BaseValue = Value.getStructBase(BaseIndex);
         if (!BaseValue.hasValue()) {
           SourceLocation TypeBeginLoc = BS.getBaseTypeLoc();
@@ -2483,7 +2487,7 @@ static bool CheckEvaluationResult(CheckEvaluationResultKind CERK,
         }
         if (!CheckEvaluationResult(CERK, Info, DiagLoc, BS.getType(), BaseValue,
                                    Kind, /*SubobjectDecl=*/nullptr,
-                                   CheckedTemps))
+                                   CheckedTemps, false))
           return false;
         ++BaseIndex;
       }
@@ -2496,6 +2500,27 @@ static bool CheckEvaluationResult(CheckEvaluationResultKind CERK,
                                  Value.getStructField(I->getFieldIndex()), Kind,
                                  I, CheckedTemps))
         return false;
+    }
+
+    if (Toplevel) {
+      if (const CXXRecordDecl *CD = dyn_cast<CXXRecordDecl>(RD)) {
+        unsigned BaseIndex = 0;
+        for (const CXXBaseSpecifier &BS : CD->vbases()) {
+          assert(BS.isVirtual());
+          const APValue &BaseValue = Value.getStructVirtualBase(BaseIndex);
+          if (!BaseValue.hasValue()) {
+            SourceLocation TypeBeginLoc = BS.getBaseTypeLoc();
+            Info.FFDiag(TypeBeginLoc, diag::note_constexpr_uninitialized_base)
+                << BS.getType() << SourceRange(TypeBeginLoc, BS.getEndLoc());
+            return false;
+          }
+          if (!CheckEvaluationResult(CERK, Info, DiagLoc, BS.getType(),
+                                     BaseValue, Kind, /*SubobjectDecl=*/nullptr,
+                                     CheckedTemps, false))
+            return false;
+          ++BaseIndex;
+        }
+      }
     }
   }
 
@@ -5445,7 +5470,8 @@ static bool HandleBaseToDerivedCast(EvalInfo &Info, const CastExpr *E,
 
 /// Get the value to use for a default-initialized object of type T.
 /// Return false if it encounters something invalid.
-static bool handleDefaultInitValue(QualType T, APValue &Result) {
+static bool handleDefaultInitValue(QualType T, APValue &Result,
+                                   bool Toplevel = true) {
   bool Success = true;
 
   // If there is already a value present don't overwrite it.
@@ -5461,15 +5487,23 @@ static bool handleDefaultInitValue(QualType T, APValue &Result) {
       Result = APValue((const FieldDecl *)nullptr);
       return true;
     }
-    Result =
-        APValue(APValue::UninitStruct(), RD->getNumBases(), RD->getNumFields());
+
+    // bases() includes directly specified virtual bases as well.
+    unsigned NonVirtualBases =
+        llvm::count_if(RD->bases(), [](auto &B) { return !B.isVirtual(); });
+    Result = APValue(APValue::UninitStruct(), NonVirtualBases,
+                     RD->getNumFields(), Toplevel ? RD->getNumVBases() : 0);
 
     unsigned Index = 0;
-    for (CXXRecordDecl::base_class_const_iterator I = RD->bases_begin(),
+    for (CXXRecordDecl::base_class_const_iterator B = RD->bases_begin(),
                                                   End = RD->bases_end();
-         I != End; ++I, ++Index)
-      Success &=
-          handleDefaultInitValue(I->getType(), Result.getStructBase(Index));
+         B != End; ++B) {
+      if (B->isVirtual())
+        continue;
+      Success &= handleDefaultInitValue(B->getType(),
+                                        Result.getStructBase(Index), false);
+      ++Index;
+    }
 
     for (const auto *I : RD->fields()) {
       if (I->isUnnamedBitField())
@@ -5477,6 +5511,20 @@ static bool handleDefaultInitValue(QualType T, APValue &Result) {
       Success &= handleDefaultInitValue(
           I->getType(), Result.getStructField(I->getFieldIndex()));
     }
+
+    if (Toplevel) {
+      Index = 0;
+
+      for (const auto &B : RD->vbases()) {
+        Success &= handleDefaultInitValue(
+            B.getType(), Result.getStructVirtualBase(Index), false);
+        ++Index;
+      }
+    } else {
+      // Virtual bases should only exist at the top level of an APValue.
+      assert(Result.getStructNumVirtualBases() == 0);
+    }
+
     return Success;
   }
 
@@ -5486,7 +5534,6 @@ static bool handleDefaultInitValue(QualType T, APValue &Result) {
     if (Result.hasArrayFiller())
       Success &=
           handleDefaultInitValue(AT->getElementType(), Result.getArrayFiller());
-
     return Success;
   }
 

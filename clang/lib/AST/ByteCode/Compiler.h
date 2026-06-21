@@ -361,7 +361,8 @@ private:
 
   /// Emits a zero initializer.
   bool visitZeroInitializer(PrimType T, QualType QT, const Expr *E);
-  bool visitZeroRecordInitializer(const Record *R, const Expr *E);
+  bool visitZeroRecordInitializer(const Record *R, const Expr *E,
+                                  bool Toplevel = true);
   bool visitZeroArrayInitializer(QualType T, const Expr *E);
   bool visitAssignment(const Expr *LHS, const Expr *RHS, const Expr *E);
 
@@ -418,7 +419,8 @@ private:
   bool emitComplexBoolCast(const Expr *E);
   bool emitComplexComparison(const Expr *LHS, const Expr *RHS,
                              const BinaryOperator *E);
-  bool emitRecordDestructionPop(const Record *R, SourceInfo Loc);
+  bool emitRecordDestructionPop(const Record *R, SourceInfo Loc,
+                                bool Toplevel = true);
   bool emitDestructionPop(const Descriptor *Desc, SourceInfo Loc);
   bool emitDummyPtr(const DeclTy &D, const Expr *E, bool CU = false);
   bool emitFloat(const APFloat &F, const Expr *E);
