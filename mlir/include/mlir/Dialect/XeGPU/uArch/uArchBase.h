@@ -24,6 +24,7 @@
 
 #include "mlir/IR/Types.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/Casting.h"
 
 namespace mlir {
 namespace xegpu {
@@ -152,16 +153,53 @@ protected:
 };
 
 struct uArch {
+  enum class Kind {
+    // Xe2 family
+    Xe2_First,
+    PVC = Xe2_First,
+    BMG,
+    Xe2_Last = BMG,
+    Xe3_First,
+    CRI = Xe3_First,
+    Xe3_Last = CRI
+  };
+
   // Constructor
-  uArch(StringRef name, StringRef description,
-        llvm::ArrayRef<const Instruction *> instructionRegistry)
-      : name(name), description(description) {
+  uArch(Kind kind, llvm::ArrayRef<const Instruction *> instructionRegistry)
+      : kind(kind) {
     for (const Instruction *instr : instructionRegistry)
       this->instructionRegistry[instr->getInstructionKind()] = instr;
   }
   virtual ~uArch() = default;
-  StringRef getName() const { return name; }
-  StringRef getDescription() const { return description; }
+  Kind getKind() const { return kind; }
+  StringRef getName() const { return getUArchName(kind); }
+  StringRef getDescription() const { return getUArchDescription(kind); }
+
+  static StringRef getUArchName(Kind k) {
+    switch (k) {
+    case Kind::PVC:
+      return "pvc";
+    case Kind::BMG:
+      return "bmg";
+    case Kind::CRI:
+      return "cri";
+    default:
+      return "";
+    }
+    llvm_unreachable("Unknown uArch::Kind");
+  }
+
+  static StringRef getUArchDescription(Kind k) {
+    switch (k) {
+    case Kind::PVC:
+      return "Ponte Vecchio Architecture";
+    case Kind::BMG:
+      return "Battlemage Architecture";
+    case Kind::CRI:
+      return "Crescent Island Architecture";
+    }
+    llvm_unreachable("Unknown uArch::Kind");
+  }
   virtual int getSubgroupSize() const = 0;
   virtual unsigned getGeneralPackedFormatBitSize() const = 0;
 
@@ -177,8 +215,7 @@ struct uArch {
   }
 
 protected:
-  StringRef name;
-  StringRef description;
+  Kind kind;
   llvm::SmallDenseMap<InstructionKind, const Instruction *, 32>
       instructionRegistry;
 };
@@ -279,6 +316,14 @@ struct StoreScatterInstructionInterface : public Instruction {
 
   virtual int32_t getMaxLaneStoreSize(int32_t bitWidth) const = 0;
   virtual ~StoreScatterInstructionInterface() = default;
+};
+
+struct SpirvLoadGatherInstruction : public LoadGatherInstructionInterface {
+  int32_t getMaxLaneLoadSize(int32_t bitWidth) const override { return 16; }
+};
+
+struct SpirvStoreScatterInstruction : public StoreScatterInstructionInterface {
+  int32_t getMaxLaneStoreSize(int32_t bitWidth) const override { return 16; }
 };
 
 } // namespace uArch
