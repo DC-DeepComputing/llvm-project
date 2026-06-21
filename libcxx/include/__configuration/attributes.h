@@ -215,6 +215,14 @@
 #endif
 #define _LIBCPP_HIDE_FROM_ABI_VIRTUAL _LIBCPP_HIDDEN _LIBCPP_EXCLUDE_FROM_EXPLICIT_INSTANTIATION
 
+// This macro makes sure that private classes which aren't necessarily part of the ABI change their name every release.
+// The intention is _not_ to put it on any class that is private, but only on classes where the class has to be kept ABI
+// stable if it has the same name. This is essentially the case for classes that are only accessed through the vtable
+// after instantiation, for example the control blocks of `shared_ptr`. Note that the vtable and RTTI are not marked
+// with [[gnu::visibility("hidden"), since the vtable and RTTI should still be deduplicated across dylibs with the same
+// instatiations.
+#define _LIBCPP_HIDE_STRUCT_FROM_ABI [[__gnu__::__abi_tag__(_LIBCPP_TOSTRING(_LIBCPP_ODR_SIGNATURE))]]
+
 // Optional attributes
 // -------------------
 
