@@ -31,6 +31,7 @@
 #include "mlir/Target/LLVMIR/LLVMTranslationInterface.h"
 #include "mlir/Target/LLVMIR/TypeToLLVM.h"
 
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -2004,8 +2005,20 @@ LogicalResult ModuleTranslation::convertFunctionSignatures() {
     convertFunctionKernelAttributes(function, llvmFunc, *this);
 
     // Convert function_entry_count attribute to metadata.
-    if (std::optional<uint64_t> entryCount = function.getFunctionEntryCount())
-      llvmFunc->setEntryCount(entryCount.value());
+    if (FunctionEntryCountAttr entryCount =
+            function.getFunctionEntryCountAttr()) {
+      llvm::Function::ProfileCount profileCount(
+          entryCount.getEntryCount(),
+          convertProfileCountTypeToLLVM(entryCount.getCountType()));
+      std::optional<llvm::DenseSet<llvm::GlobalValue::GUID>> importGUIDs;
+      ArrayRef<uint64_t> imports = entryCount.getImports();
+      if (!imports.empty()) {
+        importGUIDs.emplace();
+        importGUIDs->insert(imports.begin(), imports.end());
+      }
+      llvmFunc->setEntryCount(profileCount,
+                              importGUIDs ? &*importGUIDs : nullptr);
+    }
 
     // Convert result attributes.
     if (ArrayAttr allResultAttrs = function.getAllResultAttrs()) {
