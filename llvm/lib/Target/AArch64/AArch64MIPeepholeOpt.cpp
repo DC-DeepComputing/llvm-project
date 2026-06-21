@@ -67,11 +67,22 @@
 // 9. Replace UBFMXri with UBFMWri if the instruction is equivalent to a 32 bit
 //    LSR or LSL alias of UBFM.
 //
+// 10. Prefer SVE predicated shifts when SVE is available for fixed-length
+//     vector right shifts selected as a NEON left shift by negated amount.
+//
+//   %shift = NEGv* %amt
+//   %dst = SSHLv* %src, %shift
+//   ==>
+//   %pg = PTRUE_*, vl*
+//   %dst = ASR_ZPmZ_* %pg, %src, %amt
+//
 //===----------------------------------------------------------------------===//
 
 #include "AArch64ExpandImm.h"
 #include "AArch64InstrInfo.h"
+#include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
+#include "Utils/AArch64BaseInfo.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 
@@ -81,10 +92,20 @@ using namespace llvm;
 
 namespace {
 
+struct SVEInstReplInfo {
+  unsigned NeonShiftOpc;
+  unsigned NeonNegOpc;
+  unsigned SVEShiftOpc;
+  unsigned PTrueOpc;
+  unsigned PTruePattern;
+  unsigned SubRegIdx;
+};
+
 class AArch64MIPeepholeOptImpl {
 public:
   const AArch64InstrInfo *TII;
   const AArch64RegisterInfo *TRI;
+  const AArch64Subtarget *ST;
   MachineLoopInfo *MLI;
   MachineRegisterInfo *MRI;
 
@@ -143,6 +164,7 @@ private:
   bool visitFMOVDr(MachineInstr &MI);
   bool visitUBFMXri(MachineInstr &MI);
   bool visitCopy(MachineInstr &MI);
+  bool visitNeonNegatedShift(MachineInstr &MI);
 };
 
 struct AArch64MIPeepholeOptLegacy : public MachineFunctionPass {
@@ -169,6 +191,38 @@ char AArch64MIPeepholeOptLegacy::ID = 0;
 
 INITIALIZE_PASS(AArch64MIPeepholeOptLegacy, "aarch64-mi-peephole-opt",
                 "AArch64 MI Peephole Optimization", false, false)
+
+static constexpr SVEInstReplInfo SVEVectorShiftReplInfo[] = {
+    {AArch64::SSHLv8i8, AArch64::NEGv8i8, AArch64::ASR_ZPmZ_B, AArch64::PTRUE_B,
+     AArch64SVEPredPattern::vl8, AArch64::dsub},
+    {AArch64::SSHLv16i8, AArch64::NEGv16i8, AArch64::ASR_ZPmZ_B,
+     AArch64::PTRUE_B, AArch64SVEPredPattern::vl16, AArch64::qsub0},
+    {AArch64::SSHLv4i16, AArch64::NEGv4i16, AArch64::ASR_ZPmZ_H,
+     AArch64::PTRUE_H, AArch64SVEPredPattern::vl4, AArch64::dsub},
+    {AArch64::SSHLv8i16, AArch64::NEGv8i16, AArch64::ASR_ZPmZ_H,
+     AArch64::PTRUE_H, AArch64SVEPredPattern::vl8, AArch64::qsub0},
+    {AArch64::SSHLv2i32, AArch64::NEGv2i32, AArch64::ASR_ZPmZ_S,
+     AArch64::PTRUE_S, AArch64SVEPredPattern::vl2, AArch64::dsub},
+    {AArch64::SSHLv4i32, AArch64::NEGv4i32, AArch64::ASR_ZPmZ_S,
+     AArch64::PTRUE_S, AArch64SVEPredPattern::vl4, AArch64::qsub0},
+    {AArch64::SSHLv2i64, AArch64::NEGv2i64, AArch64::ASR_ZPmZ_D,
+     AArch64::PTRUE_D, AArch64SVEPredPattern::vl2, AArch64::qsub0},
+
+    {AArch64::USHLv8i8, AArch64::NEGv8i8, AArch64::LSR_ZPmZ_B, AArch64::PTRUE_B,
+     AArch64SVEPredPattern::vl8, AArch64::dsub},
+    {AArch64::USHLv16i8, AArch64::NEGv16i8, AArch64::LSR_ZPmZ_B,
+     AArch64::PTRUE_B, AArch64SVEPredPattern::vl16, AArch64::qsub0},
+    {AArch64::USHLv4i16, AArch64::NEGv4i16, AArch64::LSR_ZPmZ_H,
+     AArch64::PTRUE_H, AArch64SVEPredPattern::vl4, AArch64::dsub},
+    {AArch64::USHLv8i16, AArch64::NEGv8i16, AArch64::LSR_ZPmZ_H,
+     AArch64::PTRUE_H, AArch64SVEPredPattern::vl8, AArch64::qsub0},
+    {AArch64::USHLv2i32, AArch64::NEGv2i32, AArch64::LSR_ZPmZ_S,
+     AArch64::PTRUE_S, AArch64SVEPredPattern::vl2, AArch64::dsub},
+    {AArch64::USHLv4i32, AArch64::NEGv4i32, AArch64::LSR_ZPmZ_S,
+     AArch64::PTRUE_S, AArch64SVEPredPattern::vl4, AArch64::qsub0},
+    {AArch64::USHLv2i64, AArch64::NEGv2i64, AArch64::LSR_ZPmZ_D,
+     AArch64::PTRUE_D, AArch64SVEPredPattern::vl2, AArch64::qsub0},
+};
 
 template <typename T>
 static bool splitBitmaskImm(T Imm, unsigned RegSize, T &Imm1Enc, T &Imm2Enc) {
@@ -936,11 +990,94 @@ bool AArch64MIPeepholeOptImpl::visitCopy(MachineInstr &MI) {
   return true;
 }
 
+bool AArch64MIPeepholeOptImpl::visitNeonNegatedShift(MachineInstr &MI) {
+  if (!ST->isSVEorStreamingSVEAvailable())
+    return false;
+
+  const SVEInstReplInfo *Rule = nullptr;
+  for (const SVEInstReplInfo &Candidate : SVEVectorShiftReplInfo) {
+    if (MI.getOpcode() == Candidate.NeonShiftOpc) {
+      Rule = &Candidate;
+      break;
+    }
+  }
+  if (!Rule)
+    return false;
+
+  Register ShiftReg = MI.getOperand(2).getReg();
+  MachineInstr *DefMI = MRI->getUniqueVRegDef(ShiftReg);
+  if (!DefMI || DefMI->getOpcode() != Rule->NeonNegOpc)
+    return false;
+
+  if (!MRI->hasOneUse(ShiftReg))
+    return false;
+
+  MachineBasicBlock &MBB = *MI.getParent();
+  DebugLoc DL = MI.getDebugLoc();
+  Register SrcReg = MI.getOperand(1).getReg();
+  Register OldDestReg = MI.getOperand(0).getReg();
+  Register TrueShiftAmt = DefMI->getOperand(1).getReg();
+  bool Is64BitVector = Rule->SubRegIdx == AArch64::dsub;
+
+  Register PredReg = MRI->createVirtualRegister(&AArch64::PPRRegClass);
+  BuildMI(MBB, MI, DL, TII->get(Rule->PTrueOpc), PredReg)
+      .addImm(Rule->PTruePattern);
+
+  auto PromoteToZPR = [&](Register Reg) {
+    if (Is64BitVector) {
+      Register UndefQ = MRI->createVirtualRegister(&AArch64::FPR128RegClass);
+      BuildMI(MBB, MI, DL, TII->get(TargetOpcode::IMPLICIT_DEF), UndefQ);
+
+      Register QReg = MRI->createVirtualRegister(&AArch64::FPR128RegClass);
+      BuildMI(MBB, MI, DL, TII->get(TargetOpcode::INSERT_SUBREG), QReg)
+          .addReg(UndefQ)
+          .addReg(Reg)
+          .addImm(AArch64::dsub);
+      Reg = QReg;
+    }
+
+    Register UndefZ = MRI->createVirtualRegister(&AArch64::ZPRRegClass);
+    BuildMI(MBB, MI, DL, TII->get(TargetOpcode::IMPLICIT_DEF), UndefZ);
+
+    Register ZReg = MRI->createVirtualRegister(&AArch64::ZPRRegClass);
+    BuildMI(MBB, MI, DL, TII->get(TargetOpcode::INSERT_SUBREG), ZReg)
+        .addReg(UndefZ)
+        .addReg(Reg)
+        .addImm(AArch64::zsub);
+    return ZReg;
+  };
+
+  Register ZSrc = PromoteToZPR(SrcReg);
+  Register ZAmt = PromoteToZPR(TrueShiftAmt);
+
+  Register ZDst = MRI->createVirtualRegister(&AArch64::ZPRRegClass);
+  BuildMI(MBB, MI, DL, TII->get(Rule->SVEShiftOpc), ZDst)
+      .addReg(PredReg)
+      .addReg(ZSrc)
+      .addReg(ZAmt);
+
+  if (Is64BitVector) {
+    Register QReg = MRI->createVirtualRegister(&AArch64::FPR128RegClass);
+    BuildMI(MBB, MI, DL, TII->get(TargetOpcode::COPY), QReg)
+        .addReg(ZDst, RegState::NoFlags, AArch64::zsub);
+    BuildMI(MBB, MI, DL, TII->get(TargetOpcode::COPY), OldDestReg)
+        .addReg(QReg, RegState::NoFlags, AArch64::dsub);
+  } else {
+    BuildMI(MBB, MI, DL, TII->get(TargetOpcode::COPY), OldDestReg)
+        .addReg(ZDst, RegState::NoFlags, AArch64::zsub);
+  }
+
+  MI.eraseFromParent();
+  DefMI->eraseFromParent();
+  return true;
+}
+
 bool AArch64MIPeepholeOptImpl::run(MachineFunction &MF) {
   TII = static_cast<const AArch64InstrInfo *>(MF.getSubtarget().getInstrInfo());
   TRI = static_cast<const AArch64RegisterInfo *>(
       MF.getSubtarget().getRegisterInfo());
   MRI = &MF.getRegInfo();
+  ST = &MF.getSubtarget<AArch64Subtarget>();
 
   assert(MRI->isSSA() && "Expected to be run on SSA form!");
 
@@ -948,6 +1085,11 @@ bool AArch64MIPeepholeOptImpl::run(MachineFunction &MF) {
 
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : make_early_inc_range(MBB)) {
+      if (visitNeonNegatedShift(MI)) {
+        Changed = true;
+        continue;
+      }
+
       switch (MI.getOpcode()) {
       default:
         break;
