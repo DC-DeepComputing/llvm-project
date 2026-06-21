@@ -15,14 +15,17 @@
 #ifndef LLVM_SUPPORT_TEXT_ENCODING_H
 #define LLVM_SUPPORT_TEXT_ENCODING_H
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorOr.h"
 
+#include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace llvm {
 
@@ -136,6 +139,31 @@ public:
     return EC;
   }
 };
+
+/// Cache for TextEncodingConverter instances.
+class TextEncodingConverterCache {
+public:
+  /// Get or create a cached TextEncodingConverter.
+  /// If the converter exists in the cache, returns it. Otherwise, creates a new
+  /// converter, caches it, and returns it.
+  /// \param[in] SourceEncoding the source character encoding name
+  /// \param[in] TargetEncoding the target character encoding name
+  /// \return pointer to the converter or an error code
+  LLVM_ABI static ErrorOr<TextEncodingConverter *>
+  getOrCreateConverter(StringRef SourceEncoding, StringRef TargetEncoding);
+};
+
+/// Get the encoding name from the file tag.
+/// On MVS, uses getzOSFileTag to retrieve the file tag and formats it as a
+/// three-digit string. Returns std::nullopt on non-MVS platforms or if the
+/// file tag is 0 (untagged). Returns an error if there's an issue retrieving
+/// the file tag.
+/// \param[in] FileName the name of the file
+/// \param[in] FD optional file descriptor (default: -1)
+/// \return ErrorOr containing the encoding name as a string (or std::nullopt
+///         if untagged), or an error code if retrieval failed
+LLVM_ABI ErrorOr<std::optional<std::string>>
+getEncodingNameFromFileTag(const Twine &FileName, const int FD = -1);
 
 } // namespace llvm
 

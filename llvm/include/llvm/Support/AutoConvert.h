@@ -105,6 +105,23 @@ inline ErrorOr<bool> needConversion(const Twine &FileName, const int FD = -1) {
   return false;
 }
 
+#ifdef __MVS__
+inline ErrorOr<__ccsid_t> getFileTag(const Twine &FileName, const int FD = -1) {
+  ErrorOr<__ccsid_t> Ccsid = getzOSFileTag(FileName, FD);
+  if (!Ccsid)
+    return Ccsid;
+  // Assume untagged files to be IBM-1047 encoded
+  if (*Ccsid == 0)
+    return CCSID_IBM_1047;
+  return Ccsid;
+}
+#else
+inline ErrorOr<int> getFileTag(const Twine &FileName, const int FD = -1) {
+  // On non-z/OS platforms, return 0 to indicate no file tag
+  return 0;
+}
+#endif
+
 } /* namespace llvm */
 #endif /* __cplusplus */
 
