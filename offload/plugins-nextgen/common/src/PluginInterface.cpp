@@ -625,6 +625,9 @@ Error GenericDeviceTy::unloadBinary(DeviceImageTy *Image) {
 }
 
 Error GenericDeviceTy::deinit(GenericPluginTy &Plugin) {
+  if (RPCServer)
+    RPCServer->drainDevice(*this);
+
   for (auto &I : LoadedImages)
     if (auto Err = unloadBinary(I))
       return Err;
