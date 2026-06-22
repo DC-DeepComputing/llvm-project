@@ -583,5 +583,103 @@ DLLImportDefinitionGenerator::createStubsGraph(const SymbolMap &Resolved) {
   return std::move(G);
 }
 
+Expected<std::unique_ptr<AutoImportGenerator>>
+AutoImportGenerator::Load(ExecutionSession &ES, ObjectLinkingLayer &L,
+                          const char *LibraryPath) {
+  // x86_64-only for now: createStubsGraph emits x86_64 pointer slots / stubs.
+  if (ES.getTargetTriple().getArch() != Triple::x86_64)
+    return make_error<StringError>(
+        "AutoImportGenerator currently only supports x86_64",
+        inconvertibleErrorCode());
+
+  // getPermanentLibrary maps the library into this process; its exported
+  // symbols become resolvable via getAddressOfSymbol (GetProcAddress/dlsym),
+  // which only ever returns exported symbols -- so the library's export table
+  // is the authority on what may be synthesized.
+  std::string ErrMsg;
+  auto Dylib = sys::DynamicLibrary::getPermanentLibrary(LibraryPath, &ErrMsg);
+  if (!Dylib.isValid())
+    return make_error<StringError>(std::move(ErrMsg), inconvertibleErrorCode());
+
+  return std::unique_ptr<AutoImportGenerator>(
+      new AutoImportGenerator(ES, L, std::move(Dylib)));
+}
+
+Error AutoImportGenerator::tryToGenerate(LookupState &LS, LookupKind K,
+                                         JITDylib &JD,
+                                         JITDylibLookupFlags JDLookupFlags,
+                                         const SymbolLookupSet &Symbols) {
+  // The library's export table is the authority on what may be synthesized:
+  // query each requested symbol (with any __imp_ prefix stripped) and only
+  // generate stubs for those the library actually exports. Anything else is
+  // left unresolved, so the link fails as a static link would.
+  SymbolMap Resolved;
+  for (auto &KV : Symbols) {
+    StringRef Base = *KV.first;
+    if (Base.starts_with(getImpPrefix()))
+      Base = Base.drop_front(getImpPrefix().size());
+    SymbolStringPtr BaseName = ES.intern(Base);
+    if (Resolved.count(BaseName))
+      continue; // __imp_X and X collapse to a single entry.
+
+    // getAddressOfSymbol is GetProcAddress/dlsym, so it only resolves exported
+    // symbols -- i.e. it is naturally bounded by the export table.
+    std::string Tmp = Base.str();
+    if (void *P = Dylib.getAddressOfSymbol(Tmp.c_str()))
+      Resolved[BaseName] = {ExecutorAddr::fromPtr(P),
+                            JITSymbolFlags::Exported |
+                                JITSymbolFlags::Callable};
+  }
+
+  if (Resolved.empty())
+    return Error::success();
+
+  auto G = createStubsGraph(Resolved);
+  if (!G)
+    return G.takeError();
+
+  // Add the synthesized stubs under a generator-owned ResourceTracker (created
+  // lazily, recreated if the client has reclaimed it) so that all synthesized
+  // __imp_ slots and thunks can be released in one step via
+  // getImportStubsResourceTracker()->remove(), without tearing down JD.
+  if (!ImportStubsRT || ImportStubsRT->isDefunct())
+    ImportStubsRT = JD.createResourceTracker();
+  return L.add(ImportStubsRT, std::move(*G));
+}
+
+Expected<std::unique_ptr<jitlink::LinkGraph>>
+AutoImportGenerator::createStubsGraph(const SymbolMap &Resolved) {
+  auto G = std::make_unique<jitlink::LinkGraph>(
+      "<AUTOIMPORT_STUBS>", ES.getSymbolStringPool(), ES.getTargetTriple(),
+      SubtargetFeatures(), jitlink::getGenericEdgeKindName);
+  jitlink::Section &Sec =
+      G->createSection(getSectionName(), MemProt::Read | MemProt::Exec);
+
+  for (auto &KV : Resolved) {
+    // The real implementation in the library, frozen as an absolute symbol.
+    // It is referenced only by the __imp_ slot's pointer edge, so it is local
+    // and never collides with the same-named thunk below.
+    jitlink::Symbol &Target = G->addAbsoluteSymbol(
+        *KV.first, KV.second.getAddress(), G->getPointerSize(),
+        jitlink::Linkage::Strong, jitlink::Scope::Local, false);
+
+    // __imp_X: an 8-byte pointer slot holding X's address in the library.
+    jitlink::Symbol &Ptr =
+        jitlink::x86_64::createAnonymousPointer(*G, Sec, &Target);
+    Ptr.setName(G->intern((Twine(getImpPrefix()) + *KV.first).str()));
+    Ptr.setLinkage(jitlink::Linkage::Strong);
+    Ptr.setScope(jitlink::Scope::Default);
+
+    // X: a thunk "jmpq *__imp_X(%rip)" so direct calls to X also work.
+    jitlink::Block &StubBlock =
+        jitlink::x86_64::createPointerJumpStubBlock(*G, Sec, Ptr);
+    G->addDefinedSymbol(StubBlock, 0, *KV.first, StubBlock.getSize(),
+                        jitlink::Linkage::Strong, jitlink::Scope::Default,
+                        /*IsCallable=*/true, /*IsLive=*/false);
+  }
+
+  return std::move(G);
+}
+
 } // End namespace orc.
 } // End namespace llvm.
