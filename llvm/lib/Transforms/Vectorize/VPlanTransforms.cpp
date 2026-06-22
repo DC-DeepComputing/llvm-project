@@ -1291,10 +1291,16 @@ static VPIRValue *tryToFoldLiveIns(VPSingleDefRecipe &R,
   auto FoldToIRValue = [&]() -> Value * {
     InstSimplifyFolder Folder(DL);
     if (OpcodeOrIID->first) {
-      if (R.getNumOperands() != 2)
-        return nullptr;
       unsigned ID = OpcodeOrIID->second;
-      return Folder.FoldBinaryIntrinsic(ID, Ops[0], Ops[1], R.getScalarType());
+      if (R.getNumOperands() == 2)
+        return Folder.FoldBinaryIntrinsic(
+            ID, Ops[0], Ops[1], R.getScalarType(),
+            cast<VPRecipeWithIRFlags>(R).getFastMathFlagsOrNone());
+      if (R.getNumOperands() == 1)
+        return Folder.FoldUnaryIntrinsic(
+            ID, Ops[0], R.getScalarType(),
+            cast<VPRecipeWithIRFlags>(R).getFastMathFlagsOrNone());
+      return nullptr;
     }
     unsigned Opcode = OpcodeOrIID->second;
     if (Instruction::isBinaryOp(Opcode))
