@@ -11,6 +11,16 @@ define void @test(ptr %p) {
 
   ; CHECK: nonnull metadata must be empty
   load ptr, ptr %p, !nonnull !{i32 0}
+  ret void
 
+bb:
+  ; This one is valid
+  phi ptr [%p, %entry], !nonnull !{}
+
+  ; CHECK: nonnull metadata must be empty
+  phi ptr [%p, %entry], !nonnull !{i32 0}
+
+  ; CHECK: nonnull applies only to pointer types
+  phi i32 [%i, %entry], !nonnull !{}
   ret void
 }
