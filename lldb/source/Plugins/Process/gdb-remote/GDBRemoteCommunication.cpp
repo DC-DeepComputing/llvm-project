@@ -232,6 +232,26 @@ GDBRemoteCommunication::ReadPacket(StringExtractorGDBRemote &response,
   }
 }
 
+GDBRemoteCommunication::PacketType
+GDBRemoteCommunication::GetNextNonNotifyPacket(
+    const uint8_t *src, size_t src_len, StringExtractorGDBRemote &packet) {
+  // Return the type of the next packet that is not an async notification.
+  // Notification packets (e.g. OpenOCD's "oocd_keepalive", sent during long
+  // memory operations) are not responses to our request; like GDB, silently
+  // drop them and keep looking for the actual response. CheckForPacket()
+  // appends src/src_len to its buffer and returns one packet per call, so the
+  // loop passes nullptr/0 to read each subsequent buffered packet until a
+  // non-notification packet (or PacketType::Invalid) is returned.
+  Log *log = GetLog(GDBRLog::Packets);
+  PacketType packet_type = CheckForPacket(src, src_len, packet);
+  while (packet_type == PacketType::Notify) {
+    LLDB_LOGF(log, "GDBRemoteCommunication::%s ignoring notification packet",
+              __FUNCTION__);
+    packet_type = CheckForPacket(nullptr, 0, packet);
+  }
+  return packet_type;
+}
+
 GDBRemoteCommunication::PacketResult
 GDBRemoteCommunication::WaitForPacketNoLock(StringExtractorGDBRemote &packet,
                                             Timeout<std::micro> timeout,
@@ -242,7 +262,7 @@ GDBRemoteCommunication::WaitForPacketNoLock(StringExtractorGDBRemote &packet,
   Log *log = GetLog(GDBRLog::Packets);
 
   // Check for a packet from our cache first without trying any reading...
-  if (CheckForPacket(nullptr, 0, packet) != PacketType::Invalid)
+  if (GetNextNonNotifyPacket(nullptr, 0, packet) != PacketType::Invalid)
     return PacketResult::Success;
 
   bool timed_out = false;
@@ -258,7 +278,8 @@ GDBRemoteCommunication::WaitForPacketNoLock(StringExtractorGDBRemote &packet,
                      error, bytes_read);
 
     if (bytes_read > 0) {
-      if (CheckForPacket(buffer, bytes_read, packet) != PacketType::Invalid)
+      if (GetNextNonNotifyPacket(buffer, bytes_read, packet) !=
+          PacketType::Invalid)
         return PacketResult::Success;
     } else {
       switch (status) {
@@ -357,6 +378,11 @@ GDBRemoteCommunication::WaitForPacketNoLock(StringExtractorGDBRemote &packet,
         }
         break;
       case eConnectionStatusSuccess:
+        // Read() can return zero bytes with a success status (e.g. a spurious
+        // readable wakeup that yields EAGAIN on a non-socket connection). That
+        // is neither EOF nor an error, so keep looping -- we may still be
+        // waiting for the actual response, for instance after dropping the
+        // async notification packets handled above.
         // printf ("status = success but error = %s\n",
         // error.AsCString("<invalid>"));
         break;
