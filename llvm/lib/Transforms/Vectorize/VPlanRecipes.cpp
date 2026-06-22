@@ -348,6 +348,13 @@ bool VPRecipeBase::isPhi() const {
 
 void VPIRFlags::intersectFlags(const VPIRFlags &Other) {
   assert(OpType == Other.OpType && "OpType must match");
+  // Combine fast-math flags using the FastMathFlags helpers.
+  auto MergeFMF = [&]() {
+    FastMathFlags F = getFastMathFlagsOrNone();
+    FastMathFlags O = Other.getFastMathFlagsOrNone();
+    getFMFsRef() =
+        FastMathFlags::intersectRewrite(F, O) | FastMathFlags::unionValue(F, O);
+  };
   switch (OpType) {
   case OperationType::OverflowingBinOp:
     WrapFlags.HasNUW &= Other.WrapFlags.HasNUW;
@@ -371,8 +378,7 @@ void VPIRFlags::intersectFlags(const VPIRFlags &Other) {
     assert((OpType != OperationType::FCmp ||
             FCmpFlags.CmpPredStorage == Other.FCmpFlags.CmpPredStorage) &&
            "Cannot drop CmpPredicate");
-    getFMFsRef().NoNaNs &= Other.getFMFsRef().NoNaNs;
-    getFMFsRef().NoInfs &= Other.getFMFsRef().NoInfs;
+    MergeFMF();
     break;
   case OperationType::NonNegOp:
     NonNegFlags.NonNeg &= Other.NonNegFlags.NonNeg;
@@ -388,8 +394,7 @@ void VPIRFlags::intersectFlags(const VPIRFlags &Other) {
            "Cannot change IsOrdered");
     assert(ReductionFlags.IsInLoop == Other.ReductionFlags.IsInLoop &&
            "Cannot change IsInLoop");
-    getFMFsRef().NoNaNs &= Other.getFMFsRef().NoNaNs;
-    getFMFsRef().NoInfs &= Other.getFMFsRef().NoInfs;
+    MergeFMF();
     break;
   case OperationType::Other:
     break;
