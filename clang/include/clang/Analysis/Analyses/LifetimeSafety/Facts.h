@@ -162,9 +162,10 @@ class OriginEscapesFact : public Fact {
 public:
   /// The way an origin can escape the current scope.
   enum class EscapeKind : uint8_t {
-    Return, /// Escapes via return statement.
-    Field,  /// Escapes via assignment to a field.
-    Global, /// Escapes via assignment to global storage.
+    Return,  /// Escapes via return statement.
+    Field,   /// Escapes via assignment to a field.
+    Global,  /// Escapes via assignment to global storage.
+    Capture, /// Captured into the object via lifetime_capture_by(this).
   } EscKind;
 
   static bool classof(const Fact *F) {
@@ -230,6 +231,28 @@ public:
                EscapeKind::Global;
   }
   const VarDecl *getGlobal() const { return Global; };
+  void dump(llvm::raw_ostream &OS, const LoanManager &,
+            const OriginManager &OM) const override;
+};
+
+/// Represents that an origin is captured into the implicit object via
+/// [[clang::lifetime_capture_by(this)]]. The capture flows into the
+/// whole-object `this` origin (we do not know which member receives it), so
+/// this is emitted for `this` at function exit to keep it live: a borrow still
+/// held there spans to exit and dangles if it outlived the captured local.
+class CaptureEscapeFact : public OriginEscapesFact {
+  SourceLocation Loc;
+
+public:
+  CaptureEscapeFact(OriginID OID, SourceLocation Loc)
+      : OriginEscapesFact(OID, EscapeKind::Capture), Loc(Loc) {}
+
+  static bool classof(const Fact *F) {
+    return F->getKind() == Kind::OriginEscapes &&
+           static_cast<const OriginEscapesFact *>(F)->getEscapeKind() ==
+               EscapeKind::Capture;
+  }
+  SourceLocation getLoc() const { return Loc; }
   void dump(llvm::raw_ostream &OS, const LoanManager &,
             const OriginManager &OM) const override;
 };

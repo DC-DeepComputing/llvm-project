@@ -301,6 +301,8 @@ public:
                                                   Warning.InvalidatedByExpr);
           } else if (isa<ReturnEscapeFact>(OEF)) {
             // FIXME: Diagnose invalidated return escapes separately.
+          } else if (isa<CaptureEscapeFact>(OEF)) {
+            // FIXME: Diagnose a capture-held loan invalidated through `this`.
           } else
             llvm_unreachable("Unhandled OriginEscapesFact type");
         } else if (const auto *RetEscape = dyn_cast<ReturnEscapeFact>(OEF))
@@ -315,6 +317,14 @@ public:
           // Global escape.
           SemaHelper->reportDanglingGlobal(IssueExpr, GlobalEscape->getGlobal(),
                                            MovedExpr, ExpiryLoc);
+        else if (const auto *CaptureEscape = dyn_cast<CaptureEscapeFact>(OEF))
+          // A borrow is still held by the object (captured via
+          // lifetime_capture_by(this)) when the captured local goes out of
+          // scope; reuse the use-after-scope diagnostic at the capturing
+          // method.
+          SemaHelper->reportUseAfterScope(IssueExpr, CaptureEscape->getLoc(),
+                                          MovedExpr, ExpiryLoc,
+                                          /*ExprChain=*/{});
         else
           llvm_unreachable("Unhandled OriginEscapesFact type");
       } else
