@@ -305,6 +305,35 @@ inline bool isMacroFused(FirstMacroFusionInstKind FirstKind,
   llvm_unreachable("unknown fusion type");
 }
 
+// Classifies an x87 control instruction by whether it performs the implicit
+// wait (FP exception sync); non-waiting FN-prefixed forms do not.
+enum class X87ControlKind { NotControl, Waiting, NonWaiting };
+
+inline X87ControlKind classifyX87ControlInstruction(unsigned Opcode) {
+  switch (Opcode) {
+  default:
+    return X87ControlKind::NotControl;
+  case X86::FNINIT:
+  case X86::FNCLEX:
+  case X86::FNSTSW16r:
+  case X86::FNSTSWm:
+  case X86::FNSTCW16m:
+  case X86::FSTENVm:
+  case X86::FSAVEm:
+    return X87ControlKind::NonWaiting;
+  case X86::FLDCW16m:
+  case X86::FLDENVm:
+  case X86::FRSTORm:
+  case X86::FINCSTP:
+  case X86::FDECSTP:
+  case X86::FFREE:
+  case X86::FFREEP:
+  case X86::FNOP:
+  case X86::WAIT:
+    return X87ControlKind::Waiting;
+  }
+}
+
 /// Defines the possible values of the branch boundary alignment mask.
 enum AlignBranchBoundaryKind : uint8_t {
   AlignBranchNone = 0,
