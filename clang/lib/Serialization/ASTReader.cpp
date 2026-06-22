@@ -10648,6 +10648,50 @@ void ASTReader::visitTopLevelModuleMaps(
   }
 }
 
+static bool isLocalFunction(const FunctionDecl *FD) {
+  if (FD->getDeclContext()->isFunctionOrMethod())
+    return true;
+  if (auto *MD = dyn_cast<CXXMethodDecl>(FD))
+    return MD->getParent()->isLocalClass() != nullptr;
+  return false;
+}
+
+static bool isPreferredPendingBody(ASTContext &Ctx, FunctionDecl *FD) {
+  if (!Ctx.getLangOpts().Modules)
+    return true;
+
+  // Fast path: if this is not a local function, check directly
+  if (!isLocalFunction(FD)) {
+    return FD->getOwningModule() == FD->getCanonicalDecl()->getOwningModule();
+  }
+
+  const FunctionDecl *ParentFD = nullptr;
+  if (auto *MD = dyn_cast<CXXMethodDecl>(FD)) {
+    ParentFD = MD->getParent()->isLocalClass();
+  } else if (FD->getDeclContext()->isFunctionOrMethod()) {
+    ParentFD = dyn_cast<FunctionDecl>(FD->getDeclContext());
+  }
+
+  if (!ParentFD) {
+    return FD->getOwningModule() == FD->getCanonicalDecl()->getOwningModule();
+  }
+
+  const FunctionDecl *ParentFD_Local = nullptr;
+  for (const auto *I : ParentFD->redecls()) {
+    const auto *Redecl = cast<FunctionDecl>(I);
+    if (Redecl->getOwningModule() == FD->getOwningModule()) {
+      ParentFD_Local = Redecl;
+      break;
+    }
+  }
+
+  if (!ParentFD_Local)
+    ParentFD_Local = ParentFD;
+
+  return ParentFD_Local->getOwningModule() ==
+         ParentFD_Local->getCanonicalDecl()->getOwningModule();
+}
+
 void ASTReader::finishPendingActions() {
   while (!PendingIdentifierInfos.empty() ||
          !PendingDeducedFunctionTypes.empty() ||
@@ -10889,10 +10933,41 @@ void ASTReader::finishPendingActions() {
                                PBEnd = PendingBodies.end();
        PB != PBEnd; ++PB) {
     if (FunctionDecl *FD = dyn_cast<FunctionDecl>(PB->first)) {
+      bool SkipLazyBodySetting = false;
+      if (getContext().getLangOpts().Modules) {
+        bool Preferred = isPreferredPendingBody(getContext(), FD);
+
+        const FunctionDecl *ParentFD = nullptr;
+        if (auto *MD = dyn_cast<CXXMethodDecl>(FD)) {
+          ParentFD = MD->getParent()->isLocalClass();
+        } else if (FD->getDeclContext()->isFunctionOrMethod()) {
+          ParentFD = dyn_cast<FunctionDecl>(FD->getDeclContext());
+        }
+
+        bool HasPreferredParentPendingOrParsed = false;
+        if (ParentFD) {
+          for (const auto *I : ParentFD->redecls()) {
+            const auto *ParentRedecl = cast<FunctionDecl>(I);
+            if (isPreferredPendingBody(
+                    getContext(), const_cast<FunctionDecl *>(ParentRedecl)) &&
+                (PendingBodies.count(
+                     const_cast<FunctionDecl *>(ParentRedecl)) ||
+                 ParentRedecl->hasBody())) {
+              HasPreferredParentPendingOrParsed = true;
+              break;
+            }
+          }
+        }
+
+        SkipLazyBodySetting = !Preferred && HasPreferredParentPendingOrParsed;
+      }
+
       // FIXME: Check for =delete/=default?
       const FunctionDecl *Defn = nullptr;
       if (!getContext().getLangOpts().Modules || !FD->hasBody(Defn)) {
-        FD->setLazyBody(PB->second);
+        if (!SkipLazyBodySetting) {
+          FD->setLazyBody(PB->second);
+        }
       } else {
         auto *NonConstDefn = const_cast<FunctionDecl*>(Defn);
         mergeDefinitionVisibility(NonConstDefn, FD);
